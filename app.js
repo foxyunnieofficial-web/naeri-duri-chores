@@ -645,6 +645,9 @@ function renderRecipes() {
 
 // ---- 냉장고 ----
 let fridgeZone = "냉장";
+const ZONES = ["냉장", "냉동", "상온"];
+// 장 본 재료가 어디 들어갈지 어림짐작 (화면에서 옮길 수 있어요)
+const guessZone = n => (/냉동/.test(n) ? "냉동" : /파스타|소스|캔|면$|후리카케|^김$|쌀|불구르|오르조|렌틸|페이스트|시즈닝|고형|땅콩|^건|감자|고구마|양파|마늘|바게트|치아바타|모닝빵|토르티야/.test(n) && !/페스토|크림/.test(n) ? "상온" : "냉장");
 const fridge = () => S.meal.fridge || [];
 const stepOf = unit => (unit === "g" || unit === "ml" ? 50 : 1);
 const rnd = n => Math.round(n * 10) / 10;
@@ -661,11 +664,11 @@ function addToFridge(items) { // items: [{name, qty, unit, zone?}] 같은 이름
 function renderFridge() {
   const all = fridge(), list = all.filter(f => fridgeZone === "전체" || f.zone === fridgeZone);
   document.querySelectorAll("#fridgeSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fz === fridgeZone)));
-  $("fridgeCount").textContent = `냉장 ${all.filter(f => f.zone !== "냉동").length}개 · 냉동 ${all.filter(f => f.zone === "냉동").length}개`;
-  $("fridgeList").innerHTML = list.length ? list.map(f => `<div class="card frow"><div class="main"><span class="ttl">${esc(f.name)}</span><span class="meta"><span class="chip ${f.zone === "냉동" ? "c-같이" : "c-번갈아"}">${f.zone}</span>${f.added ? `<span>${fmtDay(D(f.added))}에 넣음</span>` : ""}</span></div>
+  $("fridgeCount").textContent = ZONES.map(z => `${z} ${all.filter(f => (f.zone || "냉장") === z).length}개`).join(" · ");
+  $("fridgeList").innerHTML = list.length ? list.map(f => `<div class="card frow"><div class="main"><span class="ttl">${esc(f.name)}</span><span class="meta"><span class="chip ${f.zone === "냉동" ? "c-같이" : f.zone === "상온" ? "" : "c-번갈아"}">${f.zone}</span>${f.added ? `<span>${fmtDay(D(f.added))}에 넣음</span>` : ""}</span></div>
     <div class="qty"><button type="button" data-fdec="${f.id}" aria-label="${esc(f.name)} 줄이기">−</button><b>${f.qty}${esc(f.unit)}</b><button type="button" data-finc="${f.id}" aria-label="${esc(f.name)} 늘리기">+</button></div>
-    <div class="tacts"><button type="button" class="linkbtn" data-fmove="${f.id}">${f.zone === "냉동" ? "냉장으로" : "냉동으로"}</button><button type="button" class="linkbtn" data-fdel="${f.id}">다 썼어요</button></div></div>`).join("")
-    : `<p class="sub">${fridgeZone === "전체" ? "냉장고" : fridgeZone + "실"}이 비어 있어요. 위에서 재료를 넣어 주세요.</p>`;
+    <div class="tacts">${ZONES.filter(z => z !== f.zone).map(z => `<button type="button" class="linkbtn" data-fmove="${f.id}" data-fto="${z}">${z}으로</button>`).join("")}<button type="button" class="linkbtn" data-fdel="${f.id}">다 썼어요</button></div></div>`).join("")
+    : `<p class="sub">${{ 전체: "냉장고", 냉장: "냉장실", 냉동: "냉동실", 상온: "상온 칸" }[fridgeZone]}이 비어 있어요. 위에서 재료를 넣어 주세요.</p>`;
   const rec = recommendFromFridge(all);
   $("fridgeRec").innerHTML = rec.length ? rec.map(r => `<button type="button" class="card mealset" data-mrec="${esc(r.name)}" style="text-align:left;font:inherit;color:inherit;cursor:pointer">
     <span class="pair">${esc(r.name)}</span><span class="sub">냉장고 재료 ${r.hits.length}개 사용: ${esc(r.hits.join(", "))} · 재료 ${r.total}개 중</span><span class="nums"><span>1회분 <b>약 ${won(plateCost(r.name))}</b></span></span></button>`).join("")
@@ -674,7 +677,7 @@ function renderFridge() {
 // 장 본 것 냉장고에 넣기 (이번 주 "사야 할 것" 그대로)
 function stockFromShopping() {
   const w = curWeek(), skip = w.skip || [];
-  const items = shoppingList(weekCounts(w)).filter(x => !skip.includes(x.name) && x.qty).map(x => ({ name: x.name, qty: x.qty, unit: x.unit, zone: /냉동/.test(x.name) ? "냉동" : "냉장" }));
+  const items = shoppingList(weekCounts(w)).filter(x => !skip.includes(x.name) && x.qty).map(x => ({ name: x.name, qty: x.qty, unit: x.unit, zone: guessZone(x.name) }));
   if (!items.length) return toast("넣을 재료가 없어요", false);
   addToFridge(items);
   toast(`장 본 재료 ${items.length}가지를 냉장고에 넣었어요`, false);
@@ -1190,9 +1193,9 @@ document.addEventListener("click", e => {
   if (el.id === "extraAdd") { const v = $("extraText").value.trim(); if (!v) return; setMealWeek({ extra: [...(curWeek().extra || []), v] }); return renderRecipes(); }
   if (el.id === "recipeAsk") return askClaude();
   if (el.dataset.fz) { fridgeZone = el.dataset.fz; return renderFridge(); }
-  if (el.id === "fridgeAdd") { const name = $("fName").value.trim(), qty = +$("fQty").value || 1; if (!name) return $("fName").focus(); addToFridge([{ name, qty, unit: $("fUnit").value, zone: fridgeZone === "냉동" ? "냉동" : "냉장" }]); $("fName").value = ""; $("fQty").value = ""; return toast(`${name} 넣었어요`, false); }
+  if (el.id === "fridgeAdd") { const name = $("fName").value.trim(), qty = +$("fQty").value || 1; if (!name) return $("fName").focus(); addToFridge([{ name, qty, unit: $("fUnit").value, zone: fridgeZone === "전체" ? "냉장" : fridgeZone }]); $("fName").value = ""; $("fQty").value = ""; return toast(`${name} 넣었어요`, false); }
   if (el.dataset.finc || el.dataset.fdec) { const id = el.dataset.finc || el.dataset.fdec, d = el.dataset.finc ? 1 : -1; return setFridge(fridge().map(f => (f.id === id ? { ...f, qty: rnd(Math.max(0, f.qty + d * stepOf(f.unit))) } : f))); }
-  if (el.dataset.fmove) return setFridge(fridge().map(f => (f.id === el.dataset.fmove ? { ...f, zone: f.zone === "냉동" ? "냉장" : "냉동" } : f)));
+  if (el.dataset.fmove) return setFridge(fridge().map(f => (f.id === el.dataset.fmove ? { ...f, zone: el.dataset.fto } : f)));
   if (el.dataset.fdel) return setFridge(fridge().filter(f => f.id !== el.dataset.fdel));
   if (el.id === "fridgeStock") return stockFromShopping();
   if (el.id === "fridgeUseOpen") return openFridgeUse();
