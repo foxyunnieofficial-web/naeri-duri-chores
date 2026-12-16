@@ -179,7 +179,8 @@ Deno.serve(async req => {
   for (const p of PEOPLE) {
     if (alone && p === "두리") continue;
     const pp = { alarm: "20:00", check: "23:30", ...(prefs[p] ?? {}) };
-    const mine = (todo ?? []).filter(t => isMine(t.who, p));
+    const soloIds = alone ? new Set(soloList(prefs).map((c: { id: string }) => c.id)) : null;
+    const mine = (todo ?? []).filter(t => isMine(t.who, p) && (!soloIds || soloIds.has(t.chore_id)));
 
     if (inWindow(nowMin, pp.alarm)) {
       const todays = mine.filter(t => t.day === todayK);
