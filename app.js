@@ -597,6 +597,14 @@ function recipeHtml(name, plates = 1) {
     <p class="sub">🧊 ${esc(r.k)}</p>`;
 }
 let recipeName = null;
+// 레시피 팝업에서 Claude에게 묻기: 레시피를 붙여서 Claude 앱(claude.ai)을 새로 열어요
+function askClaude() {
+  const r = recipeOf(recipeName), q = $("recipeQ").value.trim();
+  const ctx = r ? `재료(1접시·0.7인분): ${r.i.join(", ")}\n집에 있는 것: ${r.h.join(", ")}\n만드는 법:\n${r.s.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n보관: ${r.k}` : "";
+  const text = `밀프렙 레시피 질문이에요. 메뉴: ${recipeName}\n${ctx}\n\n질문: ${q || "(여기에 질문을 써 주세요)"}`;
+  window.open(`https://claude.ai/new?q=${encodeURIComponent(text)}`, "_blank", "noopener");
+}
+
 function openRecipe(name) {
   recipeName = name;
   const w = curWeek(), inWeek = (w.menus || []).includes(name);
@@ -605,6 +613,7 @@ function openRecipe(name) {
   $("recipeBody").innerHTML = recipeHtml(name);
   $("recipeAdd").textContent = mealDay ? `${DAYN[mealDay]}요일 이걸로` : inWeek ? "이번 주 메뉴에서 빼기" : "이번 주 메뉴에 넣기";
   $("recipeAdd").hidden = $("mealSheet").hidden && !inWeek;
+  $("recipeQ").value = "";
   $("recipeSheet").hidden = false;
 }
 function weekCounts(w) {
@@ -617,14 +626,20 @@ function renderRecipes() {
   const monday = mealMonday(), w = curWeek(), counts = weekCounts(w), names = Object.keys(counts);
   $("recTitle").textContent = `${mealOff ? "다음 주" : "이번 주"} 레시피 · ${monday.getMonth() + 1}/${monday.getDate()}~`;
   if (!names.length) { $("recShop").innerHTML = `<p class="sub">아직 고른 메뉴가 없어요. <a class="cal" href="#meal">메뉴 고르러 가기</a></p>`; $("recList").innerHTML = ""; return; }
-  const list = shoppingList(counts), noRecipe = names.filter(n => !recipeOf(n));
-  const home = [...new Set(names.flatMap(n => (recipeOf(n) || { h: [] }).h.map(x => parseIng(x).name)))];
+  const skip = w.skip || [], extra = w.extra || [];
+  const all = shoppingList(counts), list = all.filter(x => !skip.includes(x.name)), had = all.filter(x => skip.includes(x.name)), noRecipe = names.filter(n => !recipeOf(n));
+  const home = [...new Set(names.flatMap(n => (recipeOf(n) || { h: [] }).h.map(x => parseIng(x).name.replace(/\s*약간$/, "").replace(/\(선택\)$/, ""))))].filter(n => !extra.includes(n));
   const total = Math.round(list.reduce((a, x) => a + priceOf(x), 0) / 100) * 100, plates = Object.values(counts).reduce((a, b) => a + b, 0);
+  const shopLink = n => `<a class="cal" href="${coupang(n)}" target="_blank" rel="noopener">쿠팡</a>`;
   $("recShop").innerHTML = `<p class="sub">${names.map(n => `${esc(n)} ${counts[n]}접시`).join(" · ")}</p>
-    <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집 양념 제외)</p>
+    <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집에 있는 것 빼고)</p>
     <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${esc(w.carted.slice(5, 16).replace("T", " "))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
-    <ul class="shop">${list.map(x => `<li><label><input type="checkbox"> ${esc(ingText(x))}</label> <a class="cal" href="${coupang(x.name)}" target="_blank" rel="noopener">쿠팡</a></li>`).join("")}</ul>
-    <p class="sub">집에 있는지 확인: ${esc(home.join(", "))}</p>${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
+    <p class="rlbl">사야 할 것 <small class="sub">냉장고에 있으면 "있어요"를 눌러요</small></p>
+    <ul class="shop" id="buyList">${list.map(x => `<li><span>${esc(ingText(x))}</span><span class="acts"><button type="button" class="linkbtn" data-skip="${esc(x.name)}">있어요</button>${shopLink(x.name)}</span></li>`).join("")}${extra.map((n, i) => `<li><span>${esc(n)} <small class="sub">(추가)</small></span><span class="acts"><button type="button" class="linkbtn" data-xrm="${i}">빼기</button>${shopLink(n)}</span></li>`).join("")}</ul>
+    <div class="row2 addrow"><input type="text" id="extraText" maxlength="40" placeholder="더 살 것 (예: 참기름, 쌀 4kg)" aria-label="더 살 것"><button type="button" class="btn ghost small" id="extraAdd">추가</button></div>
+    ${home.length ? `<p class="rlbl">집에 있는지 확인 <small class="sub">없으면 눌러서 사야 할 것에 넣어요</small></p><div class="pickrow">${home.map(n => `<button type="button" data-xadd="${esc(n)}">${esc(n)} 없어요</button>`).join("")}</div>` : ""}
+    ${had.length ? `<p class="rlbl">냉장고에 있어서 안 사요</p><div class="pickrow">${had.map(x => `<button type="button" data-unskip="${esc(x.name)}" aria-pressed="true">${esc(x.name)} ↩︎</button>`).join("")}</div>` : ""}
+    ${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
   $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시 · 1회분 약 ${won(plateCost(n))}</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
 }
 
@@ -1112,6 +1127,12 @@ document.addEventListener("click", e => {
   if (el.id === "mealAdd") return openMealDay(0);
   if (el.id === "mealConfirm") { setMealWeek({ confirmed: new Date().toISOString() }); return toast("이번 주 메뉴 확정! 쿠팡 장바구니에 담을게요", false); }
   if (el.id === "mealUnconfirm") { setMealWeek({ confirmed: "", carted: "" }); return toast("확정을 풀었어요", false); }
+  if (el.dataset.skip !== undefined) { const k = curWeek().skip || []; setMealWeek({ skip: [...k, el.dataset.skip] }); return renderRecipes(); }
+  if (el.dataset.unskip !== undefined) { setMealWeek({ skip: (curWeek().skip || []).filter(n => n !== el.dataset.unskip) }); return renderRecipes(); }
+  if (el.dataset.xadd !== undefined) { setMealWeek({ extra: [...(curWeek().extra || []), el.dataset.xadd] }); return renderRecipes(); }
+  if (el.dataset.xrm !== undefined) { const x = [...(curWeek().extra || [])]; x.splice(+el.dataset.xrm, 1); setMealWeek({ extra: x }); return renderRecipes(); }
+  if (el.id === "extraAdd") { const v = $("extraText").value.trim(); if (!v) return; setMealWeek({ extra: [...(curWeek().extra || []), v] }); return renderRecipes(); }
+  if (el.id === "recipeAsk") return askClaude();
   if (el.id === "cartDone") { setMealWeek({ carted: new Date().toISOString() }); renderRecipes(); return toast("장바구니 담음으로 표시했어요", false); }
   if (el.dataset.mout) return toggleOut(+el.dataset.mout);
   if (el.dataset.mrm !== undefined) { const m = [...(curWeek().menus || [])]; m.splice(+el.dataset.mrm, 1); return setMealWeek({ menus: m }); }
