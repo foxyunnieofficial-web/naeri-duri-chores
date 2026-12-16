@@ -1067,7 +1067,8 @@ async function testPush() {
 
 // ---- 화면 전환 ----
 function route() {
-  const v = (location.hash || "#today").slice(1);
+  let v = (location.hash || "#today").slice(1);
+  if (v === "recipes-next" || v === "recipes-this") { mealOff = v === "recipes-next" ? 1 : 0; v = "recipes"; } // 장바구니 자동 담기에서 주를 정해서 열어요
   let view = ["today", "plan", "meal", "recipes", "report", "my"].includes(v) ? v : "today";
   if ((view === "plan" || view === "meal" || view === "recipes") && isPar()) view = "today";
   document.querySelector('.tabs [data-tab="plan"]').hidden = isPar();
@@ -1087,7 +1088,7 @@ function render() {
   if (v === "plan") renderPlan();
   if (v === "report") renderReport();
   if (v === "meal" && $("mealSheet").hidden) renderMeal();
-  if (v === "recipes") renderRecipes();
+  if (v === "recipes" || v === "recipes-next" || v === "recipes-this") renderRecipes();
   if (v === "my") renderMy();
 }
 
