@@ -332,14 +332,15 @@ export function reportCompare(r) {
 // ---- 혼자 모드 ----
 // prefs.solo = { until: "YYYY-MM-DD", chores?: 내리 루틴 }
 // until 날짜까지 원래 집안일 대신 내리 루틴(SOLO_CHORES)만 쓰고 두리 알림은 멈춰요. 날짜가 지나면 원래대로.
-// 혼자 모드에서 쓰는 내리 루틴 (평일은 8시 출근·18:40 귀가라 가볍게, 무거운 일은 주말에)
+// 혼자 모드에서 쓰는 내리 루틴 (평일 퇴근 후에 가벼운 일 하나씩, 주말은 밀프렙이라 청소기·밀대·냉장고만)
+// stay: "쉬는 날로 옮기기"에서 옮기지 않는 일 (장보기는 금요일)
 export const SOLO_CHORES = [
-  { id: "s_vacuum",  name: "청소기 돌리기",     who: "내리", mins: 20, freq: "weekly",  days: [6] },
+  { id: "s_laundry", name: "빨래",              who: "내리", mins: 20, freq: "weekly",  days: [1], note: "돌리고 자기 전에 널기" },
+  { id: "s_toilet",  name: "변기 청소",         who: "내리", mins: 10, freq: "weekly",  days: [2] },
   { id: "s_mop",     name: "밀대걸레",          who: "내리", mins: 15, freq: "weekly",  days: [3, 6], note: "토요일은 청소기 다음에" },
-  { id: "s_laundry", name: "빨래",              who: "내리", mins: 20, freq: "weekly",  days: [6], note: "아침에 돌리고 널기" },
-  { id: "s_toilet",  name: "변기 청소",         who: "내리", mins: 10, freq: "weekly",  days: [0] },
-  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "장보기 전에 뭐 있는지 보기" },
-  { id: "s_shop",    name: "장보기",            who: "내리", mins: 60, freq: "weekly",  days: [0] },
+  { id: "s_shop",    name: "장보기",            who: "내리", mins: 60, freq: "weekly",  days: [5], note: "주말 밀프렙 재료", stay: true },
+  { id: "s_vacuum",  name: "청소기 돌리기",     who: "내리", mins: 20, freq: "weekly",  days: [6] },
+  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "밀프렙한 반찬 넣기 전에" },
   { id: "s_steam",   name: "스팀청소",          who: "내리", mins: 40, freq: "monthly", days: [0], nth: 1 },
   { id: "s_bedding", name: "이불 빨래",         who: "내리", mins: 20, freq: "monthly", days: [6], nth: 2 },
   { id: "s_bath",    name: "화장실 청소",       who: "내리", mins: 30, freq: "monthly", days: [0], nth: 3 },

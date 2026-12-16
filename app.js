@@ -771,14 +771,14 @@ async function moveTask(id, day) {
   t.day = day; renderPlan();
   try { await store.updateTask(id, { day }); } catch (e) { fail(e); }
 }
-// 출근하는 날에 잡힌 오래 걸리는 일(20분 이상)을 그 주의 남은 쉬는 날로 옮겨요
+// 출근하는 날에 잡힌 오래 걸리는 일(30분 이상, 장보기처럼 stay인 일은 빼고)을 그 주의 남은 쉬는 날로 옮겨요
 async function moveToOffDays() {
   const w = myWork(); if (!w) return;
   const monday = add(thisMonday(), planWeek * 7), wk = K(monday), todayK = K(now());
   const off = [0, 1, 2, 3, 4, 5, 6].map(i => add(monday, i)).filter(d => K(d) >= todayK && !isWorkday(w, d)).map(K);
   if (!off.length) { $("offStatus").textContent = "이 주에는 남은 쉬는 날이 없어요."; return; }
   const mine = Object.values(S.tasks).filter(t => t.week === wk && t.who === me);
-  const heavy = mine.filter(t => t.status === "todo" && t.day >= todayK && isWorkday(w, D(t.day)) && chore(t.chore_id).mins >= 20)
+  const heavy = mine.filter(t => t.status === "todo" && t.day >= todayK && isWorkday(w, D(t.day)) && chore(t.chore_id).mins >= 30 && !chore(t.chore_id).stay)
     .sort((a, b) => chore(b.chore_id).mins - chore(a.chore_id).mins);
   const load = k => mine.filter(t => t.day === k).reduce((s, t) => s + chore(t.chore_id).mins, 0);
   const moved = [];
