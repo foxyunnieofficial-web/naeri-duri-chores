@@ -109,6 +109,24 @@
     </div>
   </main>
 
+  <!-- 밀프렙 -->
+  <main class="view" id="v-meal" hidden>
+    <div class="wrap" style="padding:0">
+      <section>
+        <div class="head"><h2 id="mealTitle">다음 주 식단</h2><div class="seg" id="mealWeekSeg"><button type="button" data-mw="0">이번 주</button><button type="button" data-mw="1">다음 주</button></div></div>
+        <p class="sub" id="mealSub">일요일에 일주일치 만들어 두고 평일에 데워 먹어요. 요일을 눌러 메뉴를 골라요.</p>
+        <div class="list" id="mealDays"></div>
+        <p class="sub" id="mealShop"></p>
+        <div class="btnrow"><button type="button" class="btn ghost small" id="mealClear">이 주 비우기</button><a class="cal" id="mealDocLink" target="_blank" rel="noopener">메뉴 문서 열기</a></div>
+      </section>
+      <section>
+        <div class="head"><h2>재료 돌려쓰기 세트</h2></div>
+        <p class="sub">두 메뉴가 재료를 같이 써요. 누르면 월·수·금 / 화·목으로 채워요. 평일 5접시(0.7인분) 쿠팡 어림값, 소스는 빼고 셌어요.</p>
+        <div class="list" id="mealSets"></div>
+      </section>
+    </div>
+  </main>
+
   <!-- 주간 리포트 -->
   <main class="view" id="v-report" hidden>
     <div class="wrap" style="padding:0">
@@ -209,6 +227,7 @@
 <nav class="tabs" aria-label="메뉴">
   <a href="#today" data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>오늘</a>
   <a href="#plan" data-tab="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span>계획<span class="dot" id="planDot" hidden></span></span></a>
+  <a href="#meal" data-tab="meal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M3 13h18M8 8V6a4 4 0 0 1 8 0v2"/></svg>밀프렙</a>
   <a href="#report" data-tab="report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>리포트</a>
   <a href="#my" data-tab="my"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c4.5 0 7 3 7 7.5S16 20 12 20s-7-4-7-8.5S7.5 4 12 4z"/><path d="M9.5 11.5h.01M14.5 11.5h.01M10 15c1.2 1 2.8 1 4 0"/></svg>마이</a>
 </nav>
@@ -273,6 +292,16 @@
     <p class="sub">반복</p>
     <div class="pickrow" id="todoRepeat"><button type="button" data-repeat="">한 번</button><button type="button" data-repeat="daily">매일</button><button type="button" data-repeat="weekdays">평일</button><button type="button" data-repeat="weekly">매주</button></div>
     <div class="row2"><button type="button" class="btn" id="todoSave">추가하기</button><button type="button" class="btn ghost small" id="todoClose">닫기</button></div>
+  </div>
+</div>
+<div class="cheer" id="mealSheet" hidden role="dialog" aria-modal="true" aria-labelledby="mealHead">
+  <div class="box sheet">
+    <h2 id="mealHead">메뉴 고르기</h2>
+    <input type="text" id="mealText" class="bigin" maxlength="40" placeholder="직접 쓰기 (예: 마라 닭다리살 청경채볶음)" aria-label="메뉴 직접 쓰기">
+    <div class="row2"><button type="button" class="btn" id="mealSave">이걸로 정하기</button><button type="button" class="btn ghost small" id="mealNone">비우기</button><button type="button" class="btn ghost small" id="mealClose">닫기</button></div>
+    <p class="sub">이번 주에 고른 메뉴</p>
+    <div class="pickrow" id="mealRecent"></div>
+    <div id="mealPick"></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button type="button" id="undoBtn">되돌리기</button></div>

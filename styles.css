@@ -382,3 +382,18 @@ section > .head h2 { font-size: 15px; }
 #todoDay input[type="date"].on { border-color: var(--star); background: var(--alt-soft); }
 .load .col .work { font-size: 10px; color: var(--naeri-deep); font-weight: 600; }
 .solotake { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---- 밀프렙 ---- */
+.tabs { grid-template-columns: repeat(5, 1fr); }
+.mealday { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+.mealday .dl { flex: none; width: 54px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mealday .dl small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+.mealday .mn { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.mealday .mn.empty2 { color: var(--muted); }
+.mealset { gap: 6px; }
+.mealset .pair { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.mealset .nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mealset .nums b { color: var(--fg); }
+#mealPick details { margin-top: 8px; }
+#mealPick summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+#mealPick .pickrow { margin-top: 4px; }
