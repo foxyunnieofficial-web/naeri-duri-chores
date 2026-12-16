@@ -13,6 +13,8 @@ function supabaseStore(cfg, viewer) {
   const par = isParent(viewer);
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   const must = ({ data, error }) => { if (error) throw error; return data; };
+  // 새로 생긴 표(todos·mealprep)가 아직 서버에 없어도 앱은 열리게 (없으면 빈 값)
+  const soft = empty => ({ data, error }) => { if (error) { console.warn(error.message); return empty; } return data; };
   return {
     kind: "server",
     async load() {
@@ -27,8 +29,8 @@ function supabaseStore(cfg, viewer) {
         (par ? sb.from("stickers").select("*").eq("from_p", viewer) : sb.from("stickers").select("*")).then(must),
         (par ? sb.from("messages").select("*").or(`from_p.eq.${viewer},to_p.eq.${viewer}`) : sb.from("messages").select("*"))
           .gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString()).then(must),
-        par ? [] : sb.from("todos").select("*").then(must),
-        par ? null : sb.from("mealprep").select("data").eq("id", 1).maybeSingle().then(must),
+        par ? [] : sb.from("todos").select("*").then(soft([])),
+        par ? null : sb.from("mealprep").select("data").eq("id", 1).maybeSingle().then(soft(null)),
       ]);
       let household = hh;
       if (!household) { household = seed(); await sb.from("household").upsert(household).then(must); }
