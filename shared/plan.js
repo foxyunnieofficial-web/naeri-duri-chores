@@ -340,7 +340,8 @@ export const SOLO_CHORES = [
   { id: "s_mop",     name: "밀대걸레",          who: "내리", mins: 15, freq: "weekly",  days: [3, 6], note: "토요일은 청소기 다음에" },
   { id: "s_shop",    name: "장보기",            who: "내리", mins: 60, freq: "weekly",  days: [5], note: "주말 밀프렙 재료", stay: true },
   { id: "s_vacuum",  name: "청소기 돌리기",     who: "내리", mins: 20, freq: "weekly",  days: [6] },
-  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "밀프렙한 반찬 넣기 전에" },
+  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "밀프렙 전에 자리 비우기" },
+  { id: "s_mealprep", name: "밀프렙",           who: "내리", mins: 150, freq: "weekly", days: [0], stay: true },
   { id: "s_steam",   name: "스팀청소",          who: "내리", mins: 40, freq: "monthly", days: [0], nth: 1 },
   { id: "s_bedding", name: "이불 빨래",         who: "내리", mins: 20, freq: "monthly", days: [6], nth: 2 },
   { id: "s_bath",    name: "화장실 청소",       who: "내리", mins: 30, freq: "monthly", days: [0], nth: 3 },
@@ -404,4 +405,46 @@ export function todoWeek(todos, who, monday, upTo) {
     }
   }
   return { done, missed };
+}
+
+// ---- 밀프렙 메뉴 ----
+// "밀프렙 메뉴 후보" 문서(2026-12-16)의 메뉴를 맛 계열마다 번갈아 가며 한 주에 두 가지씩 골라요.
+// 일요일에 다음 주 메뉴 두 가지를 만들어서 월·수·금은 첫째, 화·목은 둘째 메뉴를 먹어요.
+export const MEAL_START = "2026-12-21"; // 첫 밀프렙 주 (12/20 일요일에 만들어서 먹는 주)
+export const MEAL_DOC = "https://claude.ai/artifact/VgpZFDYGZTgZRbKG5LyeFX";
+const MENU_BY_TASTE = [
+  ["마파두부덮밥", "사천식 닭고기 가지볶음", "쿵파오 치킨", "닭갈비 (양배추 듬뿍)", "고추장 제육볶음", "매운 돼지고기 콩나물찜", "짬뽕 순두부"],
+  ["데리야끼 닭다리살 덮밥", "규동 (양파 듬뿍)", "간장 마늘 돼지 불고기", "깐풍기 (구운 버전)", "갈릭 버터 간장 버섯 닭볶음", "돼지고기 가지 간장조림"],
+  ["탄두리 치킨 & 구운 채소", "버터치킨 커리", "태국식 바질 돼지볶음 (팟카파오)", "그린커리 닭고기", "쿠민 양고기(또는 돼지) 볶음", "멕시칸 치킨 부리또볼"],
+  ["부대찌개 (닭가슴살 소시지)", "닭개장", "김치 돼지고기 두부찌개", "똠얌 닭고기 수프", "마라탕"],
+  ["김치 닭다리살 볶음밥", "고추기름 닭냉채", "유린기 (구운 닭)", "들기름 버섯 돼지볶음"],
+  ["태국식 닭고기 랍 (다진 닭 허브 샐러드볼)", "베트남 레몬그라스 돼지고기 쌀국수볼 (분짜 스타일)", "쫄면 양념 닭가슴살 채소비빔", "새콤매콤 오징어 초무침 & 현미밥", "태국식 소고기 샐러드 (얌느아)"],
+  ["치폴레 닭고기 라이스볼", "케이준 치킨 & 구운 채소", "훈제 파프리카 돼지 안심 구이", "바베큐 풀드치킨 양배추 슬로볼", "저크 치킨 & 블랙빈 라이스"],
+  ["사테 땅콩소스 닭꼬치 & 채소", "탄탄 돼지고기 두부면볼", "들깨 닭볶음탕", "참깨소스 샤브 소고기 샐러드볼", "땅콩버터 고추 닭고기 볶음 (아프리칸 피넛 스튜)"],
+  ["치킨 샤와르마 볼", "그릭 치킨 수블라키 & 차지키", "하리사 닭고기 병아리콩 스튜", "레몬 마늘 닭다리살 & 구운 채소", "쿠프타(다진 소고기 꼬치) & 쿠스쿠스"],
+  ["된장 돼지고기 가지볶음", "강된장 두부 채소 덮밥", "쌈장 돼지불고기 쌈밥볼", "미소 버터 연어 & 구운 브로콜리", "고추장 된장 섞은 차돌 된장찌개"],
+];
+// 계열을 번갈아 한 줄로 (매운 것 → 간장 → 향신료 → …)
+export const MEALS = (() => {
+  const out = [], max = Math.max(...MENU_BY_TASTE.map(l => l.length));
+  for (let i = 0; i < max; i++) for (const l of MENU_BY_TASTE) if (l[i]) out.push(l[i]);
+  return out;
+})();
+// monday 주(월~금)에 먹을 메뉴 두 가지. meals를 주면 그 목록에서 골라요
+export function mealsFor(monday, meals = MEALS) {
+  const wk = Math.round(diff(mondayOf(monday), D(MEAL_START)) / 7);
+  const n = meals.length, i = ((wk * 2) % n + n) % n;
+  return [meals[i], meals[(i + 1) % n]];
+}
+// 그날 먹는 메뉴 (주말은 없음)
+export function mealOn(d, meals = MEALS) {
+  const dow = d.getDay(); if (dow === 0 || dow === 6 || K(d) < MEAL_START) return null;
+  const [a, b] = mealsFor(mondayOf(d), meals);
+  return dow % 2 === 1 ? a : b;
+}
+// 장보기(금)·냉장고 정리·밀프렙(일)에 붙는 말: 다음 주 메뉴
+export function choreExtra(choreId, day, meals = MEALS) {
+  if (!["s_shop", "s_mealprep"].includes(choreId)) return "";
+  const [a, b] = mealsFor(add(mondayOf(day), 7), meals);
+  return `다음 주 메뉴: ${a} (월·수·금), ${b} (화·목)`;
 }

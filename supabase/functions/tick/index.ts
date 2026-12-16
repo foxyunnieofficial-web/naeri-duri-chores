@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   DEFAULT_CHORES, DEFAULT_PREFS, PEOPLE, K, add, mondayOf, generateWeek, isMine, nudgeText,
   askTitle, replyMessage, replyTitle, didTitle, sticker, callName, other, PARENTS, appUrl, msgTitle, homeTitle, ackTitle, weekReport,
-  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins, LEAVE_ALARMS, leaveText,
+  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins, LEAVE_ALARMS, leaveText, mealOn, choreExtra,
 } from "../_shared/plan.js";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -182,8 +182,9 @@ Deno.serve(async req => {
       const todays = mine.filter(t => t.day === todayK);
       if (todays.length && await once(`${todayK}:${p}:alarm`)) {
         const names = todays.map(t => chore(t.chore_id).name);
+        const extra = todays.map(t => choreExtra(t.chore_id, today)).find(Boolean);
         const mins = todays.reduce((a, t) => a + chore(t.chore_id).mins, 0);
-        await sendTo({ person: p }, { title: `오늘은 ${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}개` : ""} 하는 날!`, body: `다 해도 ${mins}분이면 끝나요. 말랑이가 응원할게요`, tag: "alarm", url: "./#today" });
+        await sendTo({ person: p }, { title: `오늘은 ${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}개` : ""} 하는 날!`, body: extra ? `${extra}. 다 해도 ${mins}분` : `다 해도 ${mins}분이면 끝나요. 말랑이가 응원할게요`, tag: "alarm", url: "./#today" });
         out.push(`${p}:alarm`);
       }
       // 금요일: 이번 주 남은 일
@@ -253,9 +254,10 @@ Deno.serve(async req => {
         const w = workOf(prefs, p);
         const work = w && isWorkday(w, today) ? `${w.start} 출근 · ${w.end} 퇴근. ` : "";
         const list = left.slice(0, 3).map(t => (t.at ? `${t.at} ` : "") + t.title).join(", ");
+        const meal = alone && p === "내리" ? mealOn(today) : null;
         await sendTo({ person: p }, {
           title: `좋은 아침! 오늘 할 일 ${left.length}개${mins ? ` · 집안일 ${mins}분` : ""}`,
-          body: `${work}${list || "오늘은 집안일만 있어요"}${left.length > 3 ? ` 외 ${left.length - 3}개` : ""}`, tag: "brief", url: "./#today",
+          body: `${work}${meal ? `🍱 ${meal}. ` : ""}${list || "오늘은 집안일만 있어요"}${left.length > 3 ? ` 외 ${left.length - 3}개` : ""}`, tag: "brief", url: "./#today",
         });
         out.push(`${p}:brief`);
       }

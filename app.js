@@ -3,7 +3,7 @@ import {
   generateWeek, isMine, freqLabel, nudgeText,
   NICK, WHEN, askMessage, askCount, STICKERS, sticker, callName,
   isParent, genMessage, COLORS, ACCS, DEFAULT_LOOK, HOME_Q, homeMessage, weekReport, reportCompare,
-  soloOn, choresOn, soloList, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
+  soloOn, choresOn, soloList, mealOn, choreExtra, MEAL_DOC, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
 
@@ -103,13 +103,18 @@ function checkCard(t) {
   const when = diff(today, day) === 0 ? `<span class="st today">오늘</span>` : `<span class="st soon">${fmtDay(day)}에 하기로 한 일</span>`;
   const nudge = nudgeText(c, t.postpone_count || 0);
   return `<div class="card due"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-    <span class="meta">${whoChip(t.who)}${when}<span class="mins">약 ${c.mins}분</span>${c.note ? `<span>${esc(c.note)}</span>` : ""}</span></div></div>
+    <span class="meta">${whoChip(t.who)}${when}<span class="mins">약 ${c.mins}분</span>${c.note ? `<span>${esc(c.note)}</span>` : ""}</span>${extraLine(t)}</div></div>
     ${nudge ? `<p class="nudge">${esc(nudge)}</p>` : ""}
     <div class="acts"><button type="button" class="btn" data-done="${esc(t.id)}">${STAR(18)} 했어요</button><button type="button" class="btn ghost" data-later="${esc(t.id)}">내일로 미루기</button></div></div>`;
 }
-function simpleCard(c, extra, btn) {
+function simpleCard(c, extra, btn, t = null) {
   return `<div class="card"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-    <span class="meta">${extra}<span class="mins">약 ${c.mins}분</span></span></div>${btn}</div></div>`;
+    <span class="meta">${extra}<span class="mins">약 ${c.mins}분</span></span>${t ? extraLine(t) : ""}</div>${btn}</div></div>`;
+}
+// 장보기·밀프렙 카드에 다음 주 메뉴
+function extraLine(t) {
+  const x = choreExtra(t.chore_id, D(t.day));
+  return x ? `<span class="sub">🍱 ${esc(x)} · <a class="cal" href="${MEAL_DOC}" target="_blank" rel="noopener">메뉴 문서</a></span>` : "";
 }
 
 // ---- 부탁하기 ----
@@ -424,10 +429,11 @@ function renderToday() {
       `<button type="button" class="btn ${next === me ? "" : "ghost "}small" data-chore="${esc(c.id)}">했어요</button>`);
   });
   $("any").innerHTML = turns.join("");
+  $("any").closest("section").hidden = !turns.length;
 
   const restT = Object.values(S.tasks).filter(t => t.status === "todo" && t.week === wk && t.day > K(today) && isMine(t.who, me)).sort((a, b) => a.day.localeCompare(b.day));
   $("rest").innerHTML = restT.length ? restT.map(t => simpleCard(chore(t.chore_id), `${whoChip(t.who)}<span class="st ok">${fmtDay(D(t.day))}</span>`,
-    `<button type="button" class="btn ghost small" data-done="${esc(t.id)}">미리 했어요</button>`)).join("")
+    `<button type="button" class="btn ghost small" data-done="${esc(t.id)}">미리 했어요</button>`, t)).join("")
     : `<div class="empty">이번 주에 남은 일이 없어요.</div>`;
 
   renderFeed();
@@ -439,6 +445,7 @@ function renderDay(todosLeft) {
   const cur = t.getHours() * 60 + t.getMinutes();
   const choreMins = dueTasks().reduce((s, x) => s + chore(x.chore_id).mins, 0) + dailyPending().reduce((s, c) => s + c.mins, 0);
   const next = todosLeft.find(x => x.at && toMins(x.at) >= cur);
+  const meal = solo() ? mealOn(t) : null;
   let big, sub = "", track = "";
   if (!w) { big = "근무 시간을 넣으면 하루를 같이 계획해 줄게"; sub = `<a class="cal" href="#my">마이에서 근무 시간 넣기</a>`; }
   else if (!isWorkday(w, t)) { big = "오늘은 쉬는 날 🌿"; sub = "오래 걸리는 집안일은 쉬는 날에 하면 평일이 가벼워요"; }
@@ -454,7 +461,7 @@ function renderDay(todosLeft) {
     else { big = "오늘도 수고했어"; sub = choreMins ? `집안일 ${choreMins}분만 하면 오늘 끝` : "오늘 집안일은 없어. 푹 쉬어"; }
   }
   $("dayCard").innerHTML = `<div class="dayline"><span class="big">${esc(big)}</span></div>${sub ? `<p class="sub">${sub.startsWith("<a") ? sub : esc(sub)}</p>` : ""}${track}
-    <div class="sums"><span>집안일 <b>${choreMins ? choreMins + "분" : "없음"}</b></span><span>남은 할 일 <b>${todosLeft.length}개</b></span>${next ? `<span>다음 <b>${esc(next.at)} ${esc(next.title)}</b></span>` : ""}</div>`;
+    <div class="sums"><span>집안일 <b>${choreMins ? choreMins + "분" : "없음"}</b></span><span>남은 할 일 <b>${todosLeft.length}개</b></span>${next ? `<span>다음 <b>${esc(next.at)} ${esc(next.title)}</b></span>` : ""}${meal ? `<span>오늘 메뉴 <b>${esc(meal)}</b></span>` : ""}</div>`;
 }
 
 // ---- 집에서 나가기 알람 (앱이 열려 있으면 화면에 크게 띄우고 소리·진동) ----
@@ -603,7 +610,7 @@ async function renderPlan() {
       return `<button type="button" aria-pressed="${t.day === k}" data-move="${esc(t.id)}" data-day="${k}" ${done || past ? "disabled" : ""}>${DAYN[d.getDay()]}<small>${d.getDate()}</small></button>`;
     }).join("");
     return `<div class="card"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-      <span class="meta">${whoChip(t.who)}<span class="mins">약 ${c.mins}분</span>${done ? `<span class="donechip">완료 (${esc(t.done_by || "")})</span>` : ""}</span></div></div>
+      <span class="meta">${whoChip(t.who)}<span class="mins">약 ${c.mins}분</span>${done ? `<span class="donechip">완료 (${esc(t.done_by || "")})</span>` : ""}</span>${extraLine(t)}</div></div>
       <div class="days" data-who="${esc(t.who)}" role="group" aria-label="${esc(c.name)} 요일">${chips}</div></div>`;
   }).join("") : `<div class="empty">이 주에는 정해진 일이 없어요.</div>`;
 
