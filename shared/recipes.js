@@ -140,3 +140,29 @@ export function plateCost(name) {
   const r = RECIPES[name]; if (!r) return 0;
   return Math.round(r.i.reduce((a, s) => a + priceOf(parseIng(s)), 0) / 100) * 100;
 }
+
+// ---- 냉장고 ----
+// 냉장고 재료: mealprep data.fridge = [{ id, name, qty, unit, zone: "냉장"|"냉동", added }]
+const base = s => s.replace(/\s*\(.*?\)/g, "").replace(/^(손질|저염|냉동)\s+/, "").trim();
+const alts = s => base(s).split(/\s*또는\s*/).map(x => x.trim()).filter(Boolean);
+// 레시피 재료 이름과 냉장고 재료 이름이 같은 재료인지 (한쪽이 다른 쪽을 품으면 같다고 봐요: "닭다리살" ↔ "닭다리살 다짐")
+export function sameIng(a, b) {
+  const A = alts(a), B = alts(b);
+  // "두부"와 "마파두부 소스"처럼 소스·양념은 재료 자체와 다른 것으로 봐요
+  const sauce = n => /소스|양념|페이스트|시즈닝/.test(n);
+  if (sauce(a) !== sauce(b)) return false;
+  return A.some(x => B.some(y => x.length >= 2 && y.length >= 2 && (x === y || x.includes(y) || y.includes(x))));
+}
+export const fridgeFind = (fridge, name) => (fridge || []).filter(f => f.qty > 0 && sameIng(f.name, name));
+// 냉장고 재료를 많이 쓰는 메뉴 순서: [{ name, hits: [냉장고 재료 이름], total }]
+export function recommendFromFridge(fridge, limit = 8) {
+  const items = (fridge || []).filter(f => f.qty > 0);
+  if (!items.length) return [];
+  const rows = Object.entries(RECIPES).map(([name, r]) => {
+    const hits = [...new Set(r.i.map(s => parseIng(s).name).flatMap(n => items.filter(f => sameIng(f.name, n)).map(f => f.name)))];
+    // 냉장(신선) 재료를 먼저 쓰도록 가중치
+    const fresh = hits.filter(h => items.some(f => f.name === h && f.zone !== "냉동")).length;
+    return { name, hits, total: r.i.length, score: hits.length + fresh * 0.5 + hits.length / r.i.length };
+  }).filter(x => x.hits.length);
+  return rows.sort((a, b) => b.score - a.score).slice(0, limit);
+}

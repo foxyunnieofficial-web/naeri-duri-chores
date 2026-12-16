@@ -6,7 +6,7 @@ import {
   soloOn, choresOn, soloList, mealOn, mealOut, mealPlan, mealPlates, choreExtra, MEAL_DOC, MEAL_CATS, MEAL_SETS, MEAL_DAYS, mealWeek, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
-import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList, plateCost, priceOf } from "./shared/recipes.js";
+import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList, plateCost, priceOf, fridgeFind, recommendFromFridge, sameIng } from "./shared/recipes.js";
 
 const cfg = self.APP_CONFIG || {};
 const $ = id => document.getElementById(id);
@@ -612,7 +612,7 @@ function openRecipe(name) {
   $("recipeHead").innerHTML = `${esc(name)}${c ? ` <small class="cost">1회분 재료비 약 ${won(c)}</small>` : ""}`;
   $("recipeBody").innerHTML = recipeHtml(name);
   $("recipeAdd").textContent = mealDay ? `${DAYN[mealDay]}요일 이걸로` : inWeek ? "이번 주 메뉴에서 빼기" : "이번 주 메뉴에 넣기";
-  $("recipeAdd").hidden = $("mealSheet").hidden && !inWeek;
+  $("recipeAdd").hidden = false;
   $("recipeQ").value = "";
   $("recipeSheet").hidden = false;
 }
@@ -635,12 +635,67 @@ function renderRecipes() {
     <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집에 있는 것 빼고)</p>
     <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${esc(w.carted.slice(5, 16).replace("T", " "))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
     <p class="rlbl">사야 할 것 <small class="sub">냉장고에 있으면 "있어요"를 눌러요</small></p>
-    <ul class="shop" id="buyList">${list.map(x => `<li><span>${esc(ingText(x))}</span><span class="acts"><button type="button" class="linkbtn" data-skip="${esc(x.name)}">있어요</button>${shopLink(x.name)}</span></li>`).join("")}${extra.map((n, i) => `<li><span>${esc(n)} <small class="sub">(추가)</small></span><span class="acts"><button type="button" class="linkbtn" data-xrm="${i}">빼기</button>${shopLink(n)}</span></li>`).join("")}</ul>
+    <ul class="shop" id="buyList">${list.map(x => { const have = fridgeFind(S.meal.fridge, x.name); return `<li><span>${esc(ingText(x))}${have.length ? ` <small class="fz">🧊 ${esc(have.map(f => `${f.name} ${f.qty}${f.unit}`).join(", "))}</small>` : ""}</span><span class="acts"><button type="button" class="linkbtn" data-skip="${esc(x.name)}">있어요</button>${shopLink(x.name)}</span></li>`; }).join("")}${extra.map((n, i) => `<li><span>${esc(n)} <small class="sub">(추가)</small></span><span class="acts"><button type="button" class="linkbtn" data-xrm="${i}">빼기</button>${shopLink(n)}</span></li>`).join("")}</ul>
     <div class="row2 addrow"><input type="text" id="extraText" maxlength="40" placeholder="더 살 것 (예: 참기름, 쌀 4kg)" aria-label="더 살 것"><button type="button" class="btn ghost small" id="extraAdd">추가</button></div>
     ${home.length ? `<p class="rlbl">집에 있는지 확인 <small class="sub">없으면 눌러서 사야 할 것에 넣어요</small></p><div class="pickrow">${home.map(n => `<button type="button" data-xadd="${esc(n)}">${esc(n)} 없어요</button>`).join("")}</div>` : ""}
     ${had.length ? `<p class="rlbl">냉장고에 있어서 안 사요</p><div class="pickrow">${had.map(x => `<button type="button" data-unskip="${esc(x.name)}" aria-pressed="true">${esc(x.name)} ↩︎</button>`).join("")}</div>` : ""}
     ${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
   $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시 · 1회분 약 ${won(plateCost(n))}</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
+}
+
+// ---- 냉장고 ----
+let fridgeZone = "냉장";
+const fridge = () => S.meal.fridge || [];
+const stepOf = unit => (unit === "g" || unit === "ml" ? 50 : 1);
+const rnd = n => Math.round(n * 10) / 10;
+function setFridge(list) { S.meal = { ...S.meal, fridge: list.filter(f => f.qty > 0) }; saveMeal(); if ((location.hash || "").startsWith("#fridge")) renderFridge(); }
+function addToFridge(items) { // items: [{name, qty, unit, zone?}] 같은 이름·단위면 더해요
+  const list = fridge().map(f => ({ ...f }));
+  for (const x of items) {
+    const hit = list.find(f => f.name === x.name && f.unit === x.unit && f.zone === (x.zone || "냉장"));
+    if (hit) hit.qty = rnd(hit.qty + x.qty);
+    else list.push({ id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: x.name, qty: rnd(x.qty), unit: x.unit, zone: x.zone || "냉장", added: K(now()) });
+  }
+  setFridge(list);
+}
+function renderFridge() {
+  const all = fridge(), list = all.filter(f => fridgeZone === "전체" || f.zone === fridgeZone);
+  document.querySelectorAll("#fridgeSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fz === fridgeZone)));
+  $("fridgeCount").textContent = `냉장 ${all.filter(f => f.zone !== "냉동").length}개 · 냉동 ${all.filter(f => f.zone === "냉동").length}개`;
+  $("fridgeList").innerHTML = list.length ? list.map(f => `<div class="card frow"><div class="main"><span class="ttl">${esc(f.name)}</span><span class="meta"><span class="chip ${f.zone === "냉동" ? "c-같이" : "c-번갈아"}">${f.zone}</span>${f.added ? `<span>${fmtDay(D(f.added))}에 넣음</span>` : ""}</span></div>
+    <div class="qty"><button type="button" data-fdec="${f.id}" aria-label="${esc(f.name)} 줄이기">−</button><b>${f.qty}${esc(f.unit)}</b><button type="button" data-finc="${f.id}" aria-label="${esc(f.name)} 늘리기">+</button></div>
+    <div class="tacts"><button type="button" class="linkbtn" data-fmove="${f.id}">${f.zone === "냉동" ? "냉장으로" : "냉동으로"}</button><button type="button" class="linkbtn" data-fdel="${f.id}">다 썼어요</button></div></div>`).join("")
+    : `<p class="sub">${fridgeZone === "전체" ? "냉장고" : fridgeZone + "실"}이 비어 있어요. 위에서 재료를 넣어 주세요.</p>`;
+  const rec = recommendFromFridge(all);
+  $("fridgeRec").innerHTML = rec.length ? rec.map(r => `<button type="button" class="card mealset" data-mrec="${esc(r.name)}" style="text-align:left;font:inherit;color:inherit;cursor:pointer">
+    <span class="pair">${esc(r.name)}</span><span class="sub">냉장고 재료 ${r.hits.length}개 사용: ${esc(r.hits.join(", "))} · 재료 ${r.total}개 중</span><span class="nums"><span>1회분 <b>약 ${won(plateCost(r.name))}</b></span></span></button>`).join("")
+    : `<p class="sub">냉장고에 재료를 넣으면 그 재료를 많이 쓰는 메뉴를 추천해요.</p>`;
+}
+// 장 본 것 냉장고에 넣기 (이번 주 "사야 할 것" 그대로)
+function stockFromShopping() {
+  const w = curWeek(), skip = w.skip || [];
+  const items = shoppingList(weekCounts(w)).filter(x => !skip.includes(x.name) && x.qty).map(x => ({ name: x.name, qty: x.qty, unit: x.unit, zone: /냉동/.test(x.name) ? "냉동" : "냉장" }));
+  if (!items.length) return toast("넣을 재료가 없어요", false);
+  addToFridge(items);
+  toast(`장 본 재료 ${items.length}가지를 냉장고에 넣었어요`, false);
+  renderRecipes();
+}
+// 밀프렙 끝나고 쓴 양 빼기: 이번 주 레시피에 쓰는 재료 중 냉장고에 있는 것
+function openFridgeUse() {
+  const w = curWeek(), need = shoppingList(weekCounts(w));
+  const rows = fridge().map(f => { const n = need.find(x => sameIng(f.name, x.name)); return n ? { f, use: n.unit === f.unit ? Math.min(f.qty, rnd(n.qty)) : f.qty } : null; }).filter(Boolean);
+  $("fridgeUseBody").innerHTML = rows.length ? rows.map(({ f, use }) => `<label class="userow"><span>${esc(f.name)} <small class="sub">(있음 ${f.qty}${esc(f.unit)})</small></span><span><input type="number" inputmode="decimal" min="0" step="any" data-fuse="${f.id}" value="${use}"> ${esc(f.unit)}</span></label>`).join("")
+    : `<p class="sub">이번 주 레시피에 쓰는 재료가 냉장고에 없어요. 장 본 뒤 "장 본 것 냉장고에 넣기"를 먼저 눌러 주세요.</p>`;
+  $("fridgeUseOk").hidden = !rows.length;
+  $("fridgeUseSheet").hidden = false;
+}
+function applyFridgeUse() {
+  const use = Object.fromEntries([...document.querySelectorAll("[data-fuse]")].map(i => [i.dataset.fuse, Math.max(0, +i.value || 0)]));
+  const list = fridge().map(f => (use[f.id] ? { ...f, qty: rnd(f.qty - use[f.id]) } : f));
+  setFridge(list);
+  $("fridgeUseSheet").hidden = true;
+  toast("쓴 만큼 냉장고에서 뺐어요", false);
+  renderRecipes();
 }
 
 // ---- 내 할 일·일정 ----
@@ -1086,13 +1141,13 @@ async function testPush() {
 function route() {
   let v = (location.hash || "#today").slice(1);
   if (v === "recipes-next" || v === "recipes-this") { mealOff = v === "recipes-next" ? 1 : 0; v = "recipes"; } // 장바구니 자동 담기에서 주를 정해서 열어요
-  let view = ["today", "plan", "meal", "recipes", "report", "my"].includes(v) ? v : "today";
-  if ((view === "plan" || view === "meal" || view === "recipes") && isPar()) view = "today";
+  let view = ["today", "plan", "meal", "recipes", "fridge", "report", "my"].includes(v) ? v : "today";
+  if ((view === "plan" || view === "meal" || view === "recipes" || view === "fridge") && isPar()) view = "today";
   document.querySelector('.tabs [data-tab="plan"]').hidden = isPar();
   document.querySelector('.tabs [data-tab="meal"]').hidden = isPar();
   document.querySelector(".tabs").style.gridTemplateColumns = isPar() ? "repeat(3, 1fr)" : "";
-  for (const name of ["today", "plan", "meal", "recipes", "report", "my"]) $("v-" + name).hidden = name !== view;
-  const tab = view === "recipes" ? "meal" : view;
+  for (const name of ["today", "plan", "meal", "recipes", "fridge", "report", "my"]) $("v-" + name).hidden = name !== view;
+  const tab = view === "recipes" || view === "fridge" ? "meal" : view;
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   render();
   window.scrollTo(0, 0);
@@ -1106,6 +1161,7 @@ function render() {
   if (v === "report") renderReport();
   if (v === "meal" && $("mealSheet").hidden) renderMeal();
   if (v === "recipes" || v === "recipes-next" || v === "recipes-this") renderRecipes();
+  if (v === "fridge") renderFridge();
   if (v === "my") renderMy();
 }
 
@@ -1117,7 +1173,7 @@ document.addEventListener("click", e => {
   if (el.dataset.mday) return openMealDay(+el.dataset.mday);
   if (el.dataset.mpick !== undefined) return openRecipe(el.dataset.mpick);
   if (el.dataset.mrec !== undefined) return openRecipe(el.dataset.mrec);
-  if (el.id === "recipeAdd") { $("recipeSheet").hidden = true; if ($("mealSheet").hidden) { const m = (curWeek().menus || []).filter(n => n !== recipeName); return setMealWeek({ menus: m }); } return pickMeal(recipeName); }
+  if (el.id === "recipeAdd") { $("recipeSheet").hidden = true; if ($("mealSheet").hidden) { const m = curWeek().menus || [], has = m.includes(recipeName); setMealWeek({ menus: has ? m.filter(n => n !== recipeName) : [...m, recipeName] }); if ((location.hash || "").startsWith("#fridge")) renderFridge(); return toast(has ? `${recipeName} 뺐어요` : `${mealOff ? "다음 주" : "이번 주"} 메뉴에 ${recipeName} 넣었어요`, false); } return pickMeal(recipeName); }
   if (el.id === "recipeClose") { $("recipeSheet").hidden = true; return; }
   if (el.id === "mealSave") return pickMeal($("mealText").value.trim());
   if (el.id === "mealNone") return pickMeal("");
@@ -1133,6 +1189,15 @@ document.addEventListener("click", e => {
   if (el.dataset.xrm !== undefined) { const x = [...(curWeek().extra || [])]; x.splice(+el.dataset.xrm, 1); setMealWeek({ extra: x }); return renderRecipes(); }
   if (el.id === "extraAdd") { const v = $("extraText").value.trim(); if (!v) return; setMealWeek({ extra: [...(curWeek().extra || []), v] }); return renderRecipes(); }
   if (el.id === "recipeAsk") return askClaude();
+  if (el.dataset.fz) { fridgeZone = el.dataset.fz; return renderFridge(); }
+  if (el.id === "fridgeAdd") { const name = $("fName").value.trim(), qty = +$("fQty").value || 1; if (!name) return $("fName").focus(); addToFridge([{ name, qty, unit: $("fUnit").value, zone: fridgeZone === "냉동" ? "냉동" : "냉장" }]); $("fName").value = ""; $("fQty").value = ""; return toast(`${name} 넣었어요`, false); }
+  if (el.dataset.finc || el.dataset.fdec) { const id = el.dataset.finc || el.dataset.fdec, d = el.dataset.finc ? 1 : -1; return setFridge(fridge().map(f => (f.id === id ? { ...f, qty: rnd(Math.max(0, f.qty + d * stepOf(f.unit))) } : f))); }
+  if (el.dataset.fmove) return setFridge(fridge().map(f => (f.id === el.dataset.fmove ? { ...f, zone: f.zone === "냉동" ? "냉장" : "냉동" } : f)));
+  if (el.dataset.fdel) return setFridge(fridge().filter(f => f.id !== el.dataset.fdel));
+  if (el.id === "fridgeStock") return stockFromShopping();
+  if (el.id === "fridgeUseOpen") return openFridgeUse();
+  if (el.id === "fridgeUseOk") return applyFridgeUse();
+  if (el.id === "fridgeUseClose") { $("fridgeUseSheet").hidden = true; return; }
   if (el.id === "cartDone") { setMealWeek({ carted: new Date().toISOString() }); renderRecipes(); return toast("장바구니 담음으로 표시했어요", false); }
   if (el.dataset.mout) return toggleOut(+el.dataset.mout);
   if (el.dataset.mrm !== undefined) { const m = [...(curWeek().menus || [])]; m.splice(+el.dataset.mrm, 1); return setMealWeek({ menus: m }); }
