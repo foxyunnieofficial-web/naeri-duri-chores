@@ -3,11 +3,15 @@
 // - 체크 알림: 오늘까지 할 일이 남아 있으면 "했나요?" (했어요/내일로 버튼)
 // - 금요일 할 일 알림 시각: 이번 주 남은 일이 있으면 "이번 주가 2일 남았어요"
 // - 월요일 리포트 알림 시각: 지난주에 한 일·못 한 일
+// - 아침 브리핑: 오늘 일정과 집안일 시간 (prefs[사람].brief)
+// - 내 할 일·일정: 정한 시각(미리 알림만큼 앞당겨서)에
+// - 혼자 모드(prefs.solo)에는 두리 알림을 멈춰요
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   DEFAULT_CHORES, DEFAULT_PREFS, PEOPLE, K, add, mondayOf, generateWeek, isMine, nudgeText,
   askTitle, replyMessage, replyTitle, didTitle, sticker, callName, other, PARENTS, appUrl, msgTitle, homeTitle, ackTitle, weekReport,
+  soloOn, choresOn, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins,
 } from "../_shared/plan.js";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -142,9 +146,12 @@ Deno.serve(async req => {
   const todayK = K(today);
 
   const { data: hh } = await sb.from("household").select("*").eq("id", 1).maybeSingle();
-  const chores = (hh?.chores ?? DEFAULT_CHORES) as typeof DEFAULT_CHORES;
+  const allChores = (hh?.chores ?? DEFAULT_CHORES) as typeof DEFAULT_CHORES;
   const prefs = { ...DEFAULT_PREFS, ...(hh?.prefs ?? {}) } as Record<string, any>;
-  const chore = (id: string) => chores.find(c => c.id === id) ?? { id, name: id, mins: 10 };
+  const alone = soloOn(prefs, todayK);
+  // 오늘 쓰는 집안일 (혼자 모드면 두리 일은 빠지고 같이·번갈아는 내리에게)
+  const chores = choresOn(allChores, prefs, todayK) as typeof DEFAULT_CHORES;
+  const chore = (id: string) => allChores.find(c => c.id === id) ?? { id, name: id, mins: 10 };
 
   // 이번 주(와 일요일엔 다음 주) 계획이 없으면 기본 요일로 만들어요
   const weeks = [mondayOf(today)];
@@ -153,7 +160,7 @@ Deno.serve(async req => {
     const wk = K(m);
     const { data: w } = await sb.from("weeks").select("monday").eq("monday", wk).maybeSingle();
     if (!w) {
-      await sb.from("tasks").upsert(generateWeek(chores, m, todayK), { onConflict: "id", ignoreDuplicates: true });
+      await sb.from("tasks").upsert(planWeekFor(allChores, prefs, m, todayK), { onConflict: "id", ignoreDuplicates: true });
       await sb.from("weeks").upsert({ monday: wk, planned: false });
     }
   }
@@ -163,8 +170,11 @@ Deno.serve(async req => {
   const dailies = chores.filter(c => c.freq === "daily") as (typeof DEFAULT_CHORES[number] & { at?: string })[];
   const dailyDone = (id: string) => (todayLogs ?? []).some(l => l.chore_id === id);
   const out: string[] = [];
+  const { data: todoRows } = await sb.from("todos").select("*");
+  const todos = (todoRows ?? []) as any[];
 
   for (const p of PEOPLE) {
+    if (alone && p === "두리") continue;
     const pp = { alarm: "20:00", check: "23:30", ...(prefs[p] ?? {}) };
     const mine = (todo ?? []).filter(t => isMine(t.who, p));
 
@@ -208,6 +218,37 @@ Deno.serve(async req => {
       }
     }
 
+    // 내 할 일·일정: 정한 시각(미리 알림만큼 앞당겨서)에 한 번
+    const myTodos = todosToday(todos, p, todayK);
+    for (const t of myTodos) {
+      if (!t.at || todoDone(t, todayK) || (!t.repeat && t.day !== todayK)) continue;
+      const fire = hhmmToMins(t.at) - (t.remind || 0);
+      if (nowMin >= fire && nowMin < fire + WINDOW_MIN && await once(`${todayK}:todo:${t.id}`)) {
+        const lead = t.remind ? `${t.remind >= 60 ? "1시간" : t.remind + "분"} 뒤 ${t.at}` : `지금 ${t.at}`;
+        await sendTo({ person: p }, { title: `⏰ ${t.title}`, body: `${lead}이에요. 끝나면 앱에서 체크해요`, tag: `todo-${t.id}`, url: "./#today" });
+        out.push(`${p}:todo:${t.id}`);
+      }
+    }
+
+    // 아침 브리핑: 오늘 일정과 집안일 시간
+    const brief = (prefs[p] ?? {}).brief ?? "07:30";
+    if (brief && inWindow(nowMin, brief)) {
+      const left = myTodos.filter(t => !todoDone(t, todayK));
+      const todays = mine.filter(t => t.day <= todayK);
+      const dailyLeft = dailies.filter(c => isMine(c.who, p) && !dailyDone(c.id));
+      const mins = todays.reduce((a, t) => a + chore(t.chore_id).mins, 0) + dailyLeft.reduce((a, c) => a + c.mins, 0);
+      if ((left.length || mins) && await once(`${todayK}:${p}:brief`)) {
+        const w = workOf(prefs, p);
+        const work = w && isWorkday(w, today) ? `${w.start} 출근 · ${w.end} 퇴근. ` : "";
+        const list = left.slice(0, 3).map(t => (t.at ? `${t.at} ` : "") + t.title).join(", ");
+        await sendTo({ person: p }, {
+          title: `좋은 아침! 오늘 할 일 ${left.length}개${mins ? ` · 집안일 ${mins}분` : ""}`,
+          body: `${work}${list || "오늘은 집안일만 있어요"}${left.length > 3 ? ` 외 ${left.length - 3}개` : ""}`, tag: "brief", url: "./#today",
+        });
+        out.push(`${p}:brief`);
+      }
+    }
+
     // 월요일: 지난주 리포트 (예전의 일요일 계획 알림 대신)
     if (dow === 1 && inWindow(nowMin, prefs.report || "09:00") && await once(`${todayK}:${p}:report`)) {
       const lastMon = add(mondayOf(today), -7);
@@ -215,7 +256,7 @@ Deno.serve(async req => {
         sb.from("tasks").select("*").eq("week", K(lastMon)),
         sb.from("logs").select("*").gte("date", K(lastMon)),
       ]);
-      const r = weekReport(chores, wkTasks ?? [], wkLogs ?? [], p, lastMon, today, "지난주");
+      const r = weekReport(choresOn(allChores, prefs, K(lastMon)), wkTasks ?? [], wkLogs ?? [], p, lastMon, today, "지난주");
       const missed = r.missed.reduce((a, i) => a + i.count, 0);
       await sendTo({ person: p }, { title: `지난주 리포트가 나왔어 📋 별 ${r.stars}개`, body: `${missed ? `못 한 일 ${missed}개. ` : ""}${r.line}`, tag: "report", url: "./#report" });
       out.push(`${p}:report`);

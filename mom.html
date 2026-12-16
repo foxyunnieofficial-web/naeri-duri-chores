@@ -29,8 +29,18 @@
         <div class="bubble"><h1 id="greet">안녕!</h1><p id="today"></p></div>
       </header>
       <div class="stars" id="starPills"></div>
-      <div class="btnrow" id="askRow" data-kid></div>
+      <div class="banner" id="soloBanner" hidden></div>
+      <section data-kid id="daySec">
+        <div class="head"><h2>오늘 하루</h2><a class="cal" href="#my">근무 시간</a></div>
+        <div class="card dayplan" id="dayCard"></div>
+      </section>
       <section data-kid>
+        <div class="head"><h2>내 할 일·일정</h2><span class="count" id="todoCount"></span></div>
+        <div class="list" id="todos"></div>
+        <div class="btnrow"><button type="button" class="btn ask" id="todoOpen">＋ 할 일·일정 추가</button></div>
+      </section>
+      <div class="btnrow" id="askRow" data-kid></div>
+      <section data-kid id="homeSec">
         <div class="head"><h2 id="homeHead">오늘 집 소식</h2></div>
         <div class="card home" id="homeCard"></div>
       </section>
@@ -91,6 +101,7 @@
         <div class="head"><h3 id="loadTitle">내 요일별 시간</h3></div>
         <div class="card load" id="load"></div>
       </section>
+      <div class="btnrow" id="offRow" hidden><button type="button" class="btn ghost small" id="toOffDays">오래 걸리는 일은 쉬는 날로 옮기기</button><span class="status" id="offStatus"></span></div>
       <section>
         <div class="list" id="planList"></div>
       </section>
@@ -140,6 +151,23 @@
           <div class="field" data-kid><label for="prefReport">월요일 리포트 알림</label><input type="time" id="prefReport"><span class="sub">지난주 리포트를 두 사람 모두에게</span></div>
           <p class="sub" data-kid>금요일 할 일 알림 때 이번 주에 남은 일이 있으면 "이번 주가 2일 남았어요"도 함께 보내요.</p>
         </div>
+      </section>
+
+      <section data-kid>
+        <h2>근무 시간</h2>
+        <div class="card">
+          <p class="sub">출근하는 요일</p>
+          <div class="days" id="workDays" role="group" aria-label="출근하는 요일"></div>
+          <div class="field"><label for="workStart">출근</label><input type="time" id="workStart"><label for="workEnd">퇴근</label><input type="time" id="workEnd"></div>
+          <div class="field"><label for="prefBrief">아침 브리핑 알림</label><input type="time" id="prefBrief"><span class="sub">오늘 일정과 집안일 시간을 알려줘요. 비우면 안 보내요</span></div>
+          <p class="sub">근무 시간을 넣으면 오늘 화면에 퇴근까지 남은 시간이 보이고, 계획에서 오래 걸리는 일을 쉬는 날로 옮길 수 있어요.</p>
+          <div class="btnrow"><button type="button" class="btn" id="saveWork">저장</button><button type="button" class="btn ghost small" id="workOff">근무 시간 지우기</button><span class="status" id="workStatus"></span></div>
+        </div>
+      </section>
+
+      <section data-kid>
+        <h2>혼자 모드</h2>
+        <div class="card" id="soloCard"></div>
       </section>
 
       <section>
@@ -229,6 +257,20 @@
     <div class="row2"><button type="button" class="btn ghost small" id="msgReroll">다른 말로</button></div>
     <textarea id="msgText" rows="2" maxlength="200" placeholder="직접 쓰고 싶으면 여기에 써요 (비워 두면 위 메시지가 가요)" aria-label="직접 쓰는 메시지"></textarea>
     <div class="row2"><button type="button" class="btn" id="msgSend">보내기</button><button type="button" class="btn ghost small" id="msgClose">닫기</button></div>
+  </div>
+</div>
+<div class="cheer" id="todoSheet" hidden role="dialog" aria-modal="true" aria-labelledby="todoHead">
+  <div class="box sheet">
+    <h2 id="todoHead">할 일·일정 추가</h2>
+    <input type="text" id="todoTitle" class="bigin" maxlength="40" placeholder="예: 회의 자료 보내기, 치과 예약" aria-label="할 일">
+    <p class="sub">언제?</p>
+    <div class="pickrow" id="todoDay"><button type="button" data-tday="0">오늘</button><button type="button" data-tday="1">내일</button><input type="date" id="todoDate" aria-label="날짜 고르기"></div>
+    <div class="field"><label for="todoAt">시간</label><input type="time" id="todoAt"><span class="sub">비우면 시간 없이</span></div>
+    <div id="todoRemindRow"><p class="sub">미리 알림</p>
+    <div class="pickrow" id="todoRemind"><button type="button" data-remind="0">정각에</button><button type="button" data-remind="10">10분 전</button><button type="button" data-remind="30">30분 전</button><button type="button" data-remind="60">1시간 전</button></div></div>
+    <p class="sub">반복</p>
+    <div class="pickrow" id="todoRepeat"><button type="button" data-repeat="">한 번</button><button type="button" data-repeat="daily">매일</button><button type="button" data-repeat="weekdays">평일</button><button type="button" data-repeat="weekly">매주</button></div>
+    <div class="row2"><button type="button" class="btn" id="todoSave">추가하기</button><button type="button" class="btn ghost small" id="todoClose">닫기</button></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button type="button" id="undoBtn">되돌리기</button></div>

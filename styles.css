@@ -360,3 +360,25 @@ section > .head h2 { font-size: 15px; }
 @media (max-width: 360px) { .repcols, .compare { grid-template-columns: 1fr; } }
 #repMine { display: flex; flex-direction: column; gap: 36px; }
 .repcompare { padding-top: 16px; border-top: 1px solid var(--line); }
+
+/* ---- 오늘 하루·내 할 일 ---- */
+.dayplan .dayline { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.dayplan .big { font-family: var(--display); font-size: 20px; line-height: 1.25; }
+.dayplan .worktrack { position: relative; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.dayplan .worktrack span { position: absolute; inset: 0 auto 0 0; background: var(--naeri); border-radius: 999px; }
+.dayplan .sums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; color: var(--muted); }
+.dayplan .sums b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.todo { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; }
+.todo .tick { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); background: var(--bg); cursor: pointer; display: grid; place-items: center; font-size: 15px; color: var(--bg); padding: 0; }
+.todo.done .tick { background: var(--both-deep); border-color: var(--both-deep); }
+.todo .main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.todo .ttl { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.todo.done .ttl { text-decoration: line-through; color: var(--muted); }
+.todo .time { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; color: var(--fg); }
+.todo .tacts { display: flex; gap: 2px; flex: none; }
+.todo .tacts .linkbtn { margin-left: 0; }
+.bigin { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; }
+#todoDay input[type="date"] { font: inherit; font-size: 13.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+#todoDay input[type="date"].on { border-color: var(--star); background: var(--alt-soft); }
+.load .col .work { font-size: 10px; color: var(--naeri-deep); font-weight: 600; }
+.solotake { display: flex; flex-direction: column; gap: 6px; }

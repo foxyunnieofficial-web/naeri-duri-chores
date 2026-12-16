@@ -328,3 +328,68 @@ export function reportCompare(r) {
   const last = r.done[r.done.length - 1];
   return `${r.person}는 ${label}에 ${nameList(r.done)}${eulReul(last.count > 1 ? "번" : last.name)} 했어`;
 }
+
+// ---- 혼자 모드 ----
+// prefs.solo = { until: "YYYY-MM-DD", take: [두리 일 중 내리가 맡을 id] }
+// until 날짜까지 두리 일은 멈추고, 같이·번갈아 하는 일은 내리에게 가요. 날짜가 지나면 원래대로.
+export const soloOn = (prefs, dayK) => !!(prefs && prefs.solo && prefs.solo.until && dayK <= prefs.solo.until);
+export function soloChores(chores, solo) {
+  const take = new Set((solo && solo.take) || []);
+  return chores.flatMap(c => {
+    if (c.who === "두리") return take.has(c.id) ? [{ ...c, who: "내리" }] : [];
+    if (c.freq === "alt") return [{ ...c, freq: "weekly", who: "내리", days: [c.altDays["내리"]] }];
+    if (c.who === "같이" || c.who === "번갈아") return [{ ...c, who: "내리" }];
+    return [c];
+  });
+}
+// 그날 쓰는 집안일 목록
+export const choresOn = (chores, prefs, dayK) => (soloOn(prefs, dayK) ? soloChores(chores, prefs.solo) : chores);
+// 혼자 모드를 생각한 한 주 계획 (혼자 모드가 끝나는 날 다음부터는 원래 계획)
+export function planWeekFor(chores, prefs, monday, fromDay = "") {
+  const solo = prefs && prefs.solo;
+  if (!solo || !solo.until) return generateWeek(chores, monday, fromDay);
+  const a = generateWeek(soloChores(chores, solo), monday, fromDay).filter(t => t.day <= solo.until);
+  const b = generateWeek(chores, monday, fromDay).filter(t => t.day > solo.until);
+  return [...a, ...b].sort((x, y) => x.day.localeCompare(y.day));
+}
+
+// ---- 근무 시간 ----
+// prefs[사람].work = { days: [1..5], start: "09:00", end: "18:00" }
+export const DEFAULT_WORK = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
+export const workOf = (prefs, p) => (prefs && prefs[p] && prefs[p].work) || null;
+export const isWorkday = (work, d) => !!work && work.days.includes(d.getDay());
+export const hm = mins => { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h}시간${m ? ` ${m}분` : ""}` : `${m}분`; };
+export const toMins = hhmm => { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+
+// ---- 내 할 일·일정 ----
+// todo = { id, who, title, day, at("HH:MM"|null), remind(분 전), repeat(""|daily|weekdays|weekly), done_on: [날짜] }
+export const REPEAT = { "": "한 번", daily: "매일", weekdays: "평일", weekly: "매주" };
+export function todoOn(t, dayK) {
+  if (dayK < t.day) return false;
+  if (!t.repeat) return dayK === t.day;
+  const dow = D(dayK).getDay();
+  if (t.repeat === "daily") return true;
+  if (t.repeat === "weekdays") return dow >= 1 && dow <= 5;
+  if (t.repeat === "weekly") return dow === D(t.day).getDay();
+  return false;
+}
+// 반복하는 일은 그날 했는지, 한 번 하는 일은 했는지
+export const todoDone = (t, dayK) => (t.done_on || []).includes(t.repeat ? dayK : t.day);
+// 오늘 볼 할 일: 오늘 할 일 + 지난날 못 끝낸 한 번짜리 (시간 순, 시간 없는 건 뒤로)
+export function todosToday(todos, who, todayK) {
+  return todos.filter(t => t.who === who && (todoOn(t, todayK) || (!t.repeat && t.day < todayK && !todoDone(t, todayK))))
+    .sort((a, b) => (a.at || "99:99").localeCompare(b.at || "99:99") || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+}
+// 한 주(월~upTo 전날)에 끝낸 할 일 수와 못 끝낸 할 일 수
+export function todoWeek(todos, who, monday, upTo) {
+  let done = 0, missed = 0;
+  for (let d = monday; d < upTo && diff(d, monday) < 7; d = add(d, 1)) {
+    const k = K(d);
+    for (const t of todos) {
+      if (t.who !== who || !todoOn(t, k)) continue;
+      if (t.repeat ? todoDone(t, k) : (t.done_on || []).length) done++;
+      else missed++;
+    }
+  }
+  return { done, missed };
+}
