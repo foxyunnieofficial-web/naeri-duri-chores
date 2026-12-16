@@ -401,3 +401,10 @@ section > .head h2 { font-size: 15px; }
 .mrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mchip { display: inline-flex; align-items: center; gap: 2px; padding: 5px 2px 5px 12px; border-radius: 999px; background: var(--alt-soft); color: var(--alt-deep); border: 1px solid var(--star); font-size: 13.5px; font-weight: 600; }
 .mchip button { border: 0; background: none; font-size: 16px; padding: 0 6px; cursor: pointer; color: inherit; }
+.mchip .mname { font: inherit; font-weight: 600; color: inherit; padding: 0; }
+.rlbl { font-weight: 700; margin: 12px 0 4px; font-size: 14px; }
+.ings, .steps, .shop { margin: 0; padding-left: 20px; line-height: 1.6; font-size: 14px; }
+.shop { list-style: none; padding-left: 0; }
+.shop li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.shop input:checked + * , .shop label:has(input:checked) { text-decoration: line-through; opacity: .55; }
+details.rec summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }

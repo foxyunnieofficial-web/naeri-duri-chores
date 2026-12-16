@@ -6,6 +6,7 @@ import {
   soloOn, choresOn, soloList, mealOn, mealOut, mealPlan, mealPlates, choreExtra, MEAL_DOC, MEAL_CATS, MEAL_SETS, MEAL_DAYS, mealWeek, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
+import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList } from "./shared/recipes.js";
 
 const cfg = self.APP_CONFIG || {};
 const $ = id => document.getElementById(id);
@@ -510,7 +511,7 @@ function renderMeal() {
   const plates = mealPlates(w);
   $("mealSub").textContent = `${fmtDay(add(monday, -1))}에 평일 저녁 ${plates}접시 만들어요. 고른 메뉴는 약속 없는 날에 차례로 들어가요.`;
   $("mealOut").innerHTML = MEAL_DAYS.map(d => `<button type="button" data-mout="${d}" aria-pressed="${out.includes(d)}">${DAYN[d]}</button>`).join("");
-  $("mealMenus").innerHTML = menus.map((n, i) => `<span class="mchip">${esc(n)}<button type="button" data-mrm="${i}" aria-label="${esc(n)} 빼기">×</button></span>`).join("")
+  $("mealMenus").innerHTML = menus.map((n, i) => `<span class="mchip"><button type="button" class="mname" data-mrec="${esc(n)}">${esc(n)}</button><button type="button" data-mrm="${i}" aria-label="${esc(n)} 빼기">×</button></span>`).join("")
     + `<button type="button" class="btn ghost small" id="mealAdd">+ 메뉴 고르기</button>`;
   $("mealDays").innerHTML = MEAL_DAYS.map(d => { const day = add(monday, d - 1), m = plan[d], isOut = out.includes(d);
     return `<button type="button" class="card mealday" data-mday="${d}"><span class="dl">${DAYN[d]}<small>${day.getMonth() + 1}/${day.getDate()}</small></span><span class="mn${m ? "" : " empty2"}">${isOut ? "🍻 저녁 약속" : esc(m || "메뉴 고르기")}${w[d] && !isOut ? ` <small class="sub">(이 날만 고정)</small>` : ""}</span></button>`; }).join("");
@@ -577,6 +578,44 @@ function applySet(i) {
   setMealWeek({ menus: [s.a, s.b], ...(w.out ? { out: w.out } : {}) }, true);
   toast(`${s.a}, ${s.b}로 골랐어요`, false);
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ---- 레시피 ----
+const coupang = name => `https://www.coupang.com/np/search?q=${encodeURIComponent(name.replace(/\s*\(.*?\)/g, "").replace(/ 또는 .*/, ""))}`;
+function recipeHtml(name, plates = 1) {
+  const r = recipeOf(name);
+  if (!r) return `<p class="sub">이 메뉴는 아직 레시피가 없어요. 메뉴 문서에 적어 주면 넣을게요.</p>`;
+  return `<p class="rlbl">재료 (${plates}접시${plates === 1 ? ", 0.7인분" : ""})</p><ul class="ings">${r.i.map(x => `<li>${esc(ingText(parseIng(x), plates))}</li>`).join("")}</ul>
+    <p class="rlbl">집에 있는 것</p><p class="sub">${esc(r.h.map(x => ingText(parseIng(x), plates)).join(", "))}</p>
+    <p class="rlbl">만드는 법</p><ol class="steps">${r.s.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    <p class="sub">🧊 ${esc(r.k)}</p>`;
+}
+let recipeName = null;
+function openRecipe(name) {
+  recipeName = name;
+  const w = curWeek(), inWeek = (w.menus || []).includes(name);
+  $("recipeHead").textContent = name;
+  $("recipeBody").innerHTML = recipeHtml(name);
+  $("recipeAdd").textContent = mealDay ? `${DAYN[mealDay]}요일 이걸로` : inWeek ? "이번 주 메뉴에서 빼기" : "이번 주 메뉴에 넣기";
+  $("recipeAdd").hidden = $("mealSheet").hidden && !inWeek;
+  $("recipeSheet").hidden = false;
+}
+function weekCounts(w) {
+  const plan = mealPlan(w), counts = {};
+  for (const d of MEAL_DAYS) if (plan[d]) counts[plan[d]] = (counts[plan[d]] || 0) + 1;
+  return counts;
+}
+function renderRecipes() {
+  if (mealOff === null) mealOff = [5, 6, 0].includes(now().getDay()) ? 1 : 0;
+  const monday = mealMonday(), w = curWeek(), counts = weekCounts(w), names = Object.keys(counts);
+  $("recTitle").textContent = `${mealOff ? "다음 주" : "이번 주"} 레시피 · ${monday.getMonth() + 1}/${monday.getDate()}~`;
+  if (!names.length) { $("recShop").innerHTML = `<p class="sub">아직 고른 메뉴가 없어요. <a class="cal" href="#meal">메뉴 고르러 가기</a></p>`; $("recList").innerHTML = ""; return; }
+  const list = shoppingList(counts), noRecipe = names.filter(n => !recipeOf(n));
+  const home = [...new Set(names.flatMap(n => (recipeOf(n) || { h: [] }).h.map(x => parseIng(x).name)))];
+  $("recShop").innerHTML = `<p class="sub">${names.map(n => `${esc(n)} ${counts[n]}접시`).join(" · ")}</p>
+    <ul class="shop">${list.map(x => `<li><label><input type="checkbox"> ${esc(ingText(x))}</label> <a class="cal" href="${coupang(x.name)}" target="_blank" rel="noopener">쿠팡</a></li>`).join("")}</ul>
+    <p class="sub">집에 있는지 확인: ${esc(home.join(", "))}</p>${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
+  $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
 }
 
 // ---- 내 할 일·일정 ----
@@ -1021,13 +1060,14 @@ async function testPush() {
 // ---- 화면 전환 ----
 function route() {
   const v = (location.hash || "#today").slice(1);
-  let view = ["today", "plan", "meal", "report", "my"].includes(v) ? v : "today";
-  if ((view === "plan" || view === "meal") && isPar()) view = "today";
+  let view = ["today", "plan", "meal", "recipes", "report", "my"].includes(v) ? v : "today";
+  if ((view === "plan" || view === "meal" || view === "recipes") && isPar()) view = "today";
   document.querySelector('.tabs [data-tab="plan"]').hidden = isPar();
   document.querySelector('.tabs [data-tab="meal"]').hidden = isPar();
   document.querySelector(".tabs").style.gridTemplateColumns = isPar() ? "repeat(3, 1fr)" : "";
-  for (const name of ["today", "plan", "meal", "report", "my"]) $("v-" + name).hidden = name !== view;
-  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  for (const name of ["today", "plan", "meal", "recipes", "report", "my"]) $("v-" + name).hidden = name !== view;
+  const tab = view === "recipes" ? "meal" : view;
+  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   render();
   window.scrollTo(0, 0);
 }
@@ -1039,6 +1079,7 @@ function render() {
   if (v === "plan") renderPlan();
   if (v === "report") renderReport();
   if (v === "meal" && $("mealSheet").hidden) renderMeal();
+  if (v === "recipes") renderRecipes();
   if (v === "my") renderMy();
 }
 
@@ -1048,7 +1089,10 @@ document.addEventListener("click", e => {
   if (el.id === "todoOpen") return openTodo();
   if (el.dataset.mw !== undefined) { mealOff = +el.dataset.mw; return renderMeal(); }
   if (el.dataset.mday) return openMealDay(+el.dataset.mday);
-  if (el.dataset.mpick !== undefined) return pickMeal(el.dataset.mpick);
+  if (el.dataset.mpick !== undefined) return openRecipe(el.dataset.mpick);
+  if (el.dataset.mrec !== undefined) return openRecipe(el.dataset.mrec);
+  if (el.id === "recipeAdd") { $("recipeSheet").hidden = true; if ($("mealSheet").hidden) { const m = (curWeek().menus || []).filter(n => n !== recipeName); return setMealWeek({ menus: m }); } return pickMeal(recipeName); }
+  if (el.id === "recipeClose") { $("recipeSheet").hidden = true; return; }
   if (el.id === "mealSave") return pickMeal($("mealText").value.trim());
   if (el.id === "mealNone") return pickMeal("");
   if (el.id === "mealClose") { $("mealSheet").hidden = true; return; }

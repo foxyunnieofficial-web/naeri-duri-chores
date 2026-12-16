@@ -122,12 +122,27 @@
         <h3 class="mh">요일별 <small class="sub">눌러서 그 날만 바꾸기</small></h3>
         <div class="list" id="mealDays"></div>
         <p class="sub" id="mealShop"></p>
-        <div class="btnrow"><button type="button" class="btn ghost small" id="mealClear">이 주 비우기</button><a class="cal" id="mealDocLink" target="_blank" rel="noopener">메뉴 문서 열기</a></div>
+        <div class="btnrow"><a class="btn small" href="#recipes" id="mealRecBtn">이번 주 레시피 보기</a><button type="button" class="btn ghost small" id="mealClear">이 주 비우기</button><a class="cal" id="mealDocLink" target="_blank" rel="noopener">메뉴 문서 열기</a></div>
       </section>
       <section>
         <div class="head"><h2>재료 돌려쓰기 세트</h2></div>
         <p class="sub">두 메뉴가 재료를 같이 써요. 누르면 이 주 메뉴로 골라져요. 평일 5접시(0.7인분) 쿠팡 어림값이고, 1회용 소스 값도 넣었어요.</p>
         <div class="list" id="mealSets"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 이번 주 레시피 -->
+  <main class="view" id="v-recipes" hidden>
+    <div class="wrap" style="padding:0">
+      <section>
+        <div class="head"><h2 id="recTitle">이번 주 레시피</h2><a class="cal" href="#meal">‹ 식단으로</a></div>
+        <h3 class="mh">장보기 (전부 합친 양)</h3>
+        <div id="recShop"></div>
+      </section>
+      <section>
+        <h3 class="mh">레시피 (만들 접시 수만큼)</h3>
+        <div class="list" id="recList"></div>
       </section>
     </div>
   </main>
@@ -308,6 +323,13 @@
     <p class="sub" id="mealRecentLbl">이번 주에 고른 메뉴</p>
     <div class="pickrow" id="mealRecent"></div>
     <div id="mealPick"></div>
+  </div>
+</div>
+<div class="cheer" id="recipeSheet" hidden role="dialog" aria-modal="true" aria-labelledby="recipeHead" style="z-index:31">
+  <div class="box sheet">
+    <h2 id="recipeHead">레시피</h2>
+    <div id="recipeBody"></div>
+    <div class="row2"><button type="button" class="btn" id="recipeAdd">이번 주 메뉴에 넣기</button><button type="button" class="btn ghost small" id="recipeClose">닫기</button></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button type="button" id="undoBtn">되돌리기</button></div>
