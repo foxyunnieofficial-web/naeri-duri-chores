@@ -3,8 +3,10 @@ import {
   generateWeek, isMine, freqLabel, nudgeText,
   NICK, WHEN, askMessage, askCount, STICKERS, sticker, callName,
   isParent, genMessage, COLORS, ACCS, DEFAULT_LOOK, HOME_Q, homeMessage, weekReport, reportCompare,
+  soloOn, choresOn, soloList, mealOn, mealOut, mealPlan, mealPlates, choreExtra, MEAL_DOC, MEAL_CATS, MEAL_SETS, MEAL_DAYS, mealWeek, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
+import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList, plateCost, priceOf } from "./shared/recipes.js";
 
 const cfg = self.APP_CONFIG || {};
 const $ = id => document.getElementById(id);
@@ -13,7 +15,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // ---- 상태 ----
 let store;
-let S = { household: null, tasks: {}, logs: [], weeks: {}, requests: {}, stickers: [], messages: {} };
+let S = { household: null, tasks: {}, logs: [], weeks: {}, requests: {}, stickers: [], messages: {}, todos: {}, meal: {} };
 // 엄마용(mom.html)·아빠용(dad.html) 페이지는 그 사람으로 고정돼요
 const PARENT = isParent(self.APP_MODE) ? self.APP_MODE : null;
 let me = PARENT || "내리";
@@ -22,13 +24,18 @@ let planWeek = null; // 0 = 이번 주, 1 = 다음 주
 let undo = null, toastTimer = null;
 
 const chores = () => S.household.chores;
-const chore = id => chores().find(c => c.id === id) || { id, name: id, mins: 10, who: "같이" };
+const chore = id => chores().find(c => c.id === id) || soloList(S.household.prefs).find(c => c.id === id) || { id, name: id, mins: 10, who: "같이" };
 const prefs = () => ({ ...DEFAULT_PREFS, ...(S.household.prefs || {}) });
 const now = () => new Date();
 const thisMonday = () => mondayOf(now());
 const starsOf = p => S.logs.filter(l => l.by === p).length;
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const logName = l => l.title || chore(l.chore_id).name;
+// 혼자 모드: 두리가 집에 없는 동안 (prefs.solo.until까지)
+const solo = () => soloOn(prefs(), K(now()));
+const todayChores = () => choresOn(chores(), prefs(), K(now()));
+const myWork = () => workOf(prefs(), me);
+const SOLO_DEFAULT = "2027-02-16";
 const MAIL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/><path d="M12 17.5c-1.6-1.2-2.6-2-2.6-3a1.3 1.3 0 0 1 2.6-.3 1.3 1.3 0 0 1 2.6.3c0 1-1 1.8-2.6 3z" fill="currentColor" stroke="none"/></svg>`;
 
 // ---- 말랑이 ----
@@ -72,7 +79,7 @@ const STAR = (s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" ar
 async function ensureWeek(monday) {
   const wk = K(monday);
   if (S.weeks[wk]) return;
-  const rows = generateWeek(chores(), monday, K(now()));
+  const rows = planWeekFor(chores(), prefs(), monday, K(now()));
   S.weeks[wk] = { monday: wk, planned: false };
   rows.forEach(r => { if (!S.tasks[r.id]) S.tasks[r.id] = r; });
   await store.upsertTasks(rows);
@@ -88,7 +95,7 @@ function dueTasks() {
 }
 // 매일 하는 일 중 오늘 아직 안 한 것 (그릇 정리, 환기)
 function dailyPending() {
-  return chores().filter(c => c.freq === "daily" && isMine(c.who, me) && !S.logs.some(l => l.chore_id === c.id && l.date === K(now())));
+  return todayChores().filter(c => c.freq === "daily" && isMine(c.who, me) && !S.logs.some(l => l.chore_id === c.id && l.date === K(now())));
 }
 
 function checkCard(t) {
@@ -97,13 +104,18 @@ function checkCard(t) {
   const when = diff(today, day) === 0 ? `<span class="st today">오늘</span>` : `<span class="st soon">${fmtDay(day)}에 하기로 한 일</span>`;
   const nudge = nudgeText(c, t.postpone_count || 0);
   return `<div class="card due"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-    <span class="meta">${whoChip(t.who)}${when}<span class="mins">약 ${c.mins}분</span>${c.note ? `<span>${esc(c.note)}</span>` : ""}</span></div></div>
+    <span class="meta">${whoChip(t.who)}${when}<span class="mins">약 ${c.mins}분</span>${c.note ? `<span>${esc(c.note)}</span>` : ""}</span>${extraLine(t)}</div></div>
     ${nudge ? `<p class="nudge">${esc(nudge)}</p>` : ""}
     <div class="acts"><button type="button" class="btn" data-done="${esc(t.id)}">${STAR(18)} 했어요</button><button type="button" class="btn ghost" data-later="${esc(t.id)}">내일로 미루기</button></div></div>`;
 }
-function simpleCard(c, extra, btn) {
+function simpleCard(c, extra, btn, t = null) {
   return `<div class="card"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-    <span class="meta">${extra}<span class="mins">약 ${c.mins}분</span></span></div>${btn}</div></div>`;
+    <span class="meta">${extra}<span class="mins">약 ${c.mins}분</span></span>${t ? extraLine(t) : ""}</div>${btn}</div></div>`;
+}
+// 장보기·밀프렙 카드에 다음 주 메뉴
+function extraLine(t) {
+  const x = choreExtra(t.chore_id, D(t.day), S.meal);
+  return x ? `<span class="sub">🍱 ${esc(x)} · <a class="cal" href="#meal">식단 보기</a></span>` : "";
 }
 
 // ---- 부탁하기 ----
@@ -370,14 +382,22 @@ function renderToday() {
   $("today").textContent = `${today.getMonth() + 1}월 ${today.getDate()}일 ${DAYN[today.getDay()]}요일`;
   const due = dueTasks();
   const dailies = dailyPending();
-  const n = due.length + dailies.length;
+  const todosLeft = todosToday(Object.values(S.todos), me, K(today)).filter(t => !todoDone(t, K(today)));
+  const n = due.length + dailies.length + todosLeft.length;
   const moved = due.some(t => (t.postpone_count || 0) >= 2);
   $("heroMallang").innerHTML = mallang(me, n === 0 ? "happy" : moved ? "worried" : "normal", 112);
   $("greet").textContent = n === 0 ? `${me}야, 오늘 할 일 끝! 푹 쉬어` : `${me}야, 오늘 할 일 ${n}개 남았어`;
-  $("starPills").innerHTML = PEOPLE.map(p => `<button type="button" class="starpill" data-stars="${p}" aria-label="${p} 별 ${starsOf(p)}개, 기록 보기">${STAR()}${p} ${starsOf(p)}개</button>`).join("");
-  $("askRow").innerHTML = `<button type="button" class="btn ask" id="askOpen">${MAIL} ${esc(NICK[other(me)])}에게 부탁하기</button><button type="button" class="btn ask" data-compose="1">💌 메시지 보내기</button>`;
+  const alone = solo();
+  $("starPills").innerHTML = (alone ? [me] : PEOPLE).map(p => `<button type="button" class="starpill" data-stars="${p}" aria-label="${p} 별 ${starsOf(p)}개, 기록 보기">${STAR()}${p} ${starsOf(p)}개</button>`).join("");
+  $("askRow").innerHTML = (alone ? "" : `<button type="button" class="btn ask" id="askOpen">${MAIL} ${esc(NICK[other(me)])}에게 부탁하기</button>`) + `<button type="button" class="btn ask" data-compose="1">💌 메시지 보내기</button>`;
+  const sb = $("soloBanner");
+  sb.hidden = !(alone && me === "두리");
+  if (alone && me === "두리") sb.innerHTML = mallang(me, "happy", 44, "") + `<span>${fmtDay(D(prefs().solo.until))}까지 언니 혼자 모드예요. 그동안 두리 집안일은 쉬어요 🌿</span>`;
   renderRequests();
   renderHome();
+  $("homeSec").hidden = alone;
+  renderDay(todosLeft);
+  renderTodos();
 
   // 일요일(토·일) 다음 주 계획 안내
   const nextWk = K(add(thisMonday(), 7));
@@ -403,22 +423,274 @@ function renderToday() {
     <div class="acts"><button type="button" class="btn" data-chore="${esc(dish.id)}">${STAR(18)} 했어요</button><span></span></div></div>`);
   $("due").innerHTML = cards.length ? cards.join("") : `<div class="empty">${mallang(me, "happy", 48, "")}<span>오늘 체크할 일이 없어요. 최고예요!</span></div>`;
 
-  const turns = chores().filter(c => c.freq === "turn").map(c => {
+  const turns = todayChores().filter(c => c.freq === "turn").map(c => {
     const last = [...S.logs].filter(l => l.chore_id === c.id).sort((a, b) => b.at - a.at)[0];
-    const next = last ? other(last.by) : "두리";
+    const next = PEOPLE.includes(c.who) ? c.who : last ? other(last.by) : "두리";
     return simpleCard(c, `<span class="chip c-번갈아">이번엔 ${next}</span><span>${esc(c.note || "")}</span>`,
       `<button type="button" class="btn ${next === me ? "" : "ghost "}small" data-chore="${esc(c.id)}">했어요</button>`);
   });
   $("any").innerHTML = turns.join("");
+  $("any").closest("section").hidden = !turns.length;
 
   const restT = Object.values(S.tasks).filter(t => t.status === "todo" && t.week === wk && t.day > K(today) && isMine(t.who, me)).sort((a, b) => a.day.localeCompare(b.day));
   $("rest").innerHTML = restT.length ? restT.map(t => simpleCard(chore(t.chore_id), `${whoChip(t.who)}<span class="st ok">${fmtDay(D(t.day))}</span>`,
-    `<button type="button" class="btn ghost small" data-done="${esc(t.id)}">미리 했어요</button>`)).join("")
+    `<button type="button" class="btn ghost small" data-done="${esc(t.id)}">미리 했어요</button>`, t)).join("")
     : `<div class="empty">이번 주에 남은 일이 없어요.</div>`;
 
   renderFeed();
   $("rules").innerHTML = RULES.map(r => `<li>${esc(r)}</li>`).join("");
 }
+// ---- 오늘 하루 (근무 시간) ----
+function renderDay(todosLeft) {
+  const w = myWork(), t = now(), k = K(t);
+  const cur = t.getHours() * 60 + t.getMinutes();
+  const choreMins = dueTasks().reduce((s, x) => s + chore(x.chore_id).mins, 0) + dailyPending().reduce((s, c) => s + c.mins, 0);
+  const next = todosLeft.find(x => x.at && toMins(x.at) >= cur);
+  const meal = mealOn(S.meal, t);
+  let big, sub = "", track = "";
+  if (!w) { big = "근무 시간을 넣으면 하루를 같이 계획해 줄게"; sub = `<a class="cal" href="#my">마이에서 근무 시간 넣기</a>`; }
+  else if (!isWorkday(w, t)) { big = "오늘은 쉬는 날 🌿"; sub = "오래 걸리는 집안일은 쉬는 날에 하면 평일이 가벼워요"; }
+  else {
+    const st = toMins(w.start), en = toMins(w.end), lv = w.leave ? toMins(w.leave) : st, hmK = w.home ? toMins(w.home) : en;
+    const line = `${w.leave ? w.leave + " 집에서 나가기 · " : ""}${w.start}~${w.end} 근무${w.home ? " · " + w.home + " 집 도착" : ""}`;
+    if (cur < lv) { big = `${w.leave ? "집 나가기" : "출근"}까지 ${hm(lv - cur)}`; sub = line; }
+    else if (cur < st) { big = `출근까지 ${hm(st - cur)}`; sub = line; }
+    else if (cur < en) {
+      big = `퇴근까지 ${hm(en - cur)}`; sub = line;
+      track = `<div class="worktrack" role="img" aria-label="근무 ${Math.round(((cur - st) / (en - st)) * 100)}% 지남"><span style="width:${Math.round(((cur - st) / (en - st)) * 100)}%"></span></div>`;
+    } else if (cur < hmK) { big = `퇴근! 집까지 ${hm(hmK - cur)}`; sub = choreMins ? `집에 가면 집안일 ${choreMins}분만 하면 끝` : "오늘 집안일은 없어. 집 가서 푹 쉬어"; }
+    else { big = "오늘도 수고했어"; sub = choreMins ? `집안일 ${choreMins}분만 하면 오늘 끝` : "오늘 집안일은 없어. 푹 쉬어"; }
+  }
+  $("dayCard").innerHTML = `<div class="dayline"><span class="big">${esc(big)}</span></div>${sub ? `<p class="sub">${sub.startsWith("<a") ? sub : esc(sub)}</p>` : ""}${track}
+    <div class="sums"><span>집안일 <b>${choreMins ? choreMins + "분" : "없음"}</b></span><span>남은 할 일 <b>${todosLeft.length}개</b></span>${next ? `<span>다음 <b>${esc(next.at)} ${esc(next.title)}</b></span>` : ""}${meal ? `<span>오늘 메뉴 <b>${esc(meal)}</b></span>` : mealOut(S.meal, t) ? `<span>오늘 저녁 <b>약속</b></span>` : ""}</div>`;
+}
+
+// ---- 집에서 나가기 알람 (앱이 열려 있으면 화면에 크게 띄우고 소리·진동) ----
+let audioCtx = null;
+document.addEventListener("pointerdown", () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} }, { passive: true });
+function beep() {
+  try {
+    const ctx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.3);
+    });
+  } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
+}
+function checkLeaveAlarm() {
+  if (!S.household || isPar()) return;
+  const w = myWork(), t = now();
+  if (!w || !w.leave || w.alarm === false || !isWorkday(w, t)) return;
+  const cur = t.getHours() * 60 + t.getMinutes();
+  for (const lead of LEAVE_ALARMS) {
+    const fire = toMins(w.leave) - lead, key = `leaveRang:${K(t)}:${lead}`;
+    if (cur < fire || cur >= fire + 3) continue;
+    try { if (localStorage.getItem(key)) continue; localStorage.setItem(key, "1"); } catch (e) {}
+    const m = leaveText(lead, w.leave);
+    $("cheerMallang").innerHTML = mallang(me, "worried", 110, "hop");
+    $("cheerMsg").textContent = m.title; $("cheerPlus").textContent = m.body;
+    $("cheerUndo").hidden = true; $("cheer").hidden = false;
+    beep();
+  }
+}
+setInterval(checkLeaveAlarm, 15000);
+
+// ---- 밀프렙 ----
+let mealOff = null, mealDay = null; // 0 = 이번 주, 1 = 다음 주 / 고르는 중인 요일 (0 = 이번 주 메뉴 고르기)
+const mealMonday = () => add(thisMonday(), (mealOff ?? ([5, 6, 0].includes(now().getDay()) ? 1 : 0)) * 7);
+const won = n => n.toLocaleString("ko-KR") + "원";
+const curWeek = () => mealWeek(S.meal, mealMonday());
+function renderMeal() {
+  if (mealOff === null) mealOff = [5, 6, 0].includes(now().getDay()) ? 1 : 0;
+  const monday = mealMonday(), w = curWeek(), plan = mealPlan(w), out = w.out || [], menus = w.menus || [];
+  document.querySelectorAll("#mealWeekSeg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.mw === mealOff)));
+  $("mealTitle").textContent = `${mealOff ? "다음 주" : "이번 주"} 식단 · ${monday.getMonth() + 1}/${monday.getDate()}~`;
+  const plates = mealPlates(w);
+  $("mealSub").textContent = `${fmtDay(add(monday, -1))}에 평일 저녁 ${plates}접시 만들어요. 고른 메뉴는 약속 없는 날에 차례로 들어가요.`;
+  $("mealOut").innerHTML = MEAL_DAYS.map(d => `<button type="button" data-mout="${d}" aria-pressed="${out.includes(d)}">${DAYN[d]}</button>`).join("");
+  $("mealMenus").innerHTML = menus.map((n, i) => `<span class="mchip"><button type="button" class="mname" data-mrec="${esc(n)}">${esc(n)}</button><button type="button" data-mrm="${i}" aria-label="${esc(n)} 빼기">×</button></span>`).join("")
+    + `<button type="button" class="btn ghost small" id="mealAdd">+ 메뉴 고르기</button>`;
+  $("mealDays").innerHTML = MEAL_DAYS.map(d => { const day = add(monday, d - 1), m = plan[d], isOut = out.includes(d);
+    return `<button type="button" class="card mealday" data-mday="${d}"><span class="dl">${DAYN[d]}<small>${day.getMonth() + 1}/${day.getDate()}</small></span><span class="mn${m ? "" : " empty2"}">${isOut ? "🍻 저녁 약속" : esc(m || "메뉴 고르기")}${w[d] && !isOut ? ` <small class="sub">(이 날만 고정)</small>` : ""}</span></button>`; }).join("");
+  const names = [...new Set(MEAL_DAYS.map(d => plan[d]).filter(Boolean))];
+  const set = MEAL_SETS.find(s => names.length && names.every(n => n === s.a || n === s.b));
+  $("mealShop").innerHTML = set ? `장보기 (${fmtDay(add(monday, -3))}): ${esc(set.shop)} · 5접시 기준 주 약 ${won(set.week)}, 한 접시 약 ${won(set.plate)}${plates < 5 ? ` (${plates}접시면 재료를 조금 줄여요)` : ""}` : "";
+  $("mealDocLink").href = MEAL_DOC;
+  const picked = names.length > 0;
+  $("mealConfirm").hidden = !picked || !!w.confirmed;
+  $("mealUnconfirm").hidden = !w.confirmed;
+  $("mealConfirmState").textContent = w.carted ? "🛒 쿠팡 장바구니에 담았어요" : w.confirmed ? "✅ 확정했어요. 쿠팡 장바구니에 담을게요" : picked ? "메뉴를 다 골랐으면 확정해 주세요" : "";
+  $("mealSets").innerHTML = MEAL_SETS.map((s, i) => `<button type="button" class="card mealset" data-mset="${i}" style="text-align:left;font:inherit;color:inherit;cursor:pointer">
+    <span class="pair">${esc(s.a)} + ${esc(s.b)}</span><span class="sub">${esc(s.shop)}</span>
+    <span class="nums"><span>단백질 <b>약 ${s.protein}g</b>/접시</span><span>주 <b>약 ${won(s.week)}</b></span><span>접시당 <b>약 ${won(s.plate)}</b></span></span></button>`).join("");
+}
+let mealSaveTimer = null;
+function saveMeal() { clearTimeout(mealSaveTimer); mealSaveTimer = setTimeout(() => store.saveMeal(S.meal).catch(fail), 300); }
+function setMealWeek(patch, replace = false) {
+  const k = K(mealMonday());
+  const weeks = { ...(S.meal.weeks || {}) };
+  weeks[k] = { ...(replace ? {} : weeks[k] || {}), ...patch };
+  for (const d of Object.keys(weeks[k])) if (!weeks[k][d]) delete weeks[k][d];
+  S.meal = { ...S.meal, weeks };
+  renderMeal(); render(); saveMeal();
+}
+// d = 요일(1~5): 그 날만 메뉴 고정 / d = 0: 이번 주 만들 메뉴 여러 개 고르기
+function openMealDay(d) {
+  mealDay = d;
+  const w = curWeek(), menus = w.menus || [];
+  if (d) { const day = add(mealMonday(), d - 1); $("mealHead").textContent = `${DAYN[d]}요일 ${day.getMonth() + 1}/${day.getDate()} 메뉴`; }
+  else $("mealHead").textContent = `${mealOff ? "다음 주" : "이번 주"} 만들 메뉴 고르기`;
+  $("mealText").value = d ? w[d] || "" : "";
+  $("mealSave").textContent = d ? "이 날만 이걸로" : "추가";
+  $("mealNone").textContent = d ? "고정 풀기" : "다 빼기";
+  $("mealClose").textContent = d ? "닫기" : "다 골랐어요";
+  $("mealOutBtn").hidden = !d;
+  if (d) $("mealOutBtn").textContent = (w.out || []).includes(d) ? "저녁 약속 취소" : "이 날 저녁 약속 있어요";
+  $("mealRecentLbl").textContent = d ? "이번 주에 고른 메뉴" : "고른 메뉴 (누르면 빠져요)";
+  const sel = d ? [w[d]] : menus;
+  $("mealRecent").innerHTML = menus.length ? menus.map(n => `<button type="button" data-mpick="${esc(n)}" aria-pressed="${sel.includes(n)}">${esc(n)}</button>`).join("") : `<span class="sub">아직 없어요</span>`;
+  $("mealPick").innerHTML = MEAL_CATS.map(([cat, list]) => `<details><summary>${esc(cat)}</summary><div class="pickrow">${list.map(n => `<button type="button" data-mpick="${esc(n)}" aria-pressed="${sel.includes(n)}">${esc(n)}</button>`).join("")}</div></details>`).join("");
+  $("mealSheet").hidden = false;
+}
+function pickMeal(name) {
+  if (!mealDay) { // 여러 개 고르기: 누를 때마다 넣었다 뺐다
+    const menus = [...(curWeek().menus || [])];
+    if (!name) setMealWeek({ menus: [] });
+    else setMealWeek({ menus: menus.includes(name) ? menus.filter(n => n !== name) : [...menus, name] });
+    const open = [...document.querySelectorAll("#mealPick details[open] summary")].map(x => x.textContent);
+    const box = document.querySelector("#mealSheet .box"), st = box.scrollTop;
+    openMealDay(0);
+    document.querySelectorAll("#mealPick details").forEach(x => { if (open.includes(x.querySelector("summary").textContent)) x.open = true; });
+    box.scrollTop = st;
+    $("mealText").value = "";
+    return;
+  }
+  $("mealSheet").hidden = true;
+  setMealWeek({ [mealDay]: name });
+  toast(name ? `${DAYN[mealDay]}요일은 ${name}` : `${DAYN[mealDay]}요일은 고른 메뉴 차례대로`, false);
+}
+function toggleOut(d) {
+  const out = curWeek().out || [];
+  setMealWeek({ out: out.includes(d) ? out.filter(x => x !== d) : [...out, d].sort() });
+  toast(out.includes(d) ? `${DAYN[d]}요일 약속 취소` : `${DAYN[d]}요일은 저녁 약속 · ${mealPlates(curWeek())}접시만 만들어요`, false);
+}
+function applySet(i) {
+  const s = MEAL_SETS[i], w = curWeek();
+  setMealWeek({ menus: [s.a, s.b], ...(w.out ? { out: w.out } : {}) }, true);
+  toast(`${s.a}, ${s.b}로 골랐어요`, false);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ---- 레시피 ----
+const coupang = name => `https://www.coupang.com/np/search?q=${encodeURIComponent(name.replace(/\s*\(.*?\)/g, "").replace(/ 또는 .*/, ""))}`;
+function recipeHtml(name, plates = 1) {
+  const r = recipeOf(name);
+  if (!r) return `<p class="sub">이 메뉴는 아직 레시피가 없어요. 메뉴 문서에 적어 주면 넣을게요.</p>`;
+  return `<p class="rlbl">재료 (${plates}접시${plates === 1 ? ", 0.7인분" : ""})</p><ul class="ings">${r.i.map(x => `<li>${esc(ingText(parseIng(x), plates))}</li>`).join("")}</ul>
+    <p class="rlbl">집에 있는 것</p><p class="sub">${esc(r.h.map(x => ingText(parseIng(x), plates)).join(", "))}</p>
+    <p class="rlbl">만드는 법</p><ol class="steps">${r.s.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    <p class="sub">🧊 ${esc(r.k)}</p>`;
+}
+let recipeName = null;
+function openRecipe(name) {
+  recipeName = name;
+  const w = curWeek(), inWeek = (w.menus || []).includes(name);
+  const c = plateCost(name);
+  $("recipeHead").innerHTML = `${esc(name)}${c ? ` <small class="cost">1회분 재료비 약 ${won(c)}</small>` : ""}`;
+  $("recipeBody").innerHTML = recipeHtml(name);
+  $("recipeAdd").textContent = mealDay ? `${DAYN[mealDay]}요일 이걸로` : inWeek ? "이번 주 메뉴에서 빼기" : "이번 주 메뉴에 넣기";
+  $("recipeAdd").hidden = $("mealSheet").hidden && !inWeek;
+  $("recipeSheet").hidden = false;
+}
+function weekCounts(w) {
+  const plan = mealPlan(w), counts = {};
+  for (const d of MEAL_DAYS) if (plan[d]) counts[plan[d]] = (counts[plan[d]] || 0) + 1;
+  return counts;
+}
+function renderRecipes() {
+  if (mealOff === null) mealOff = [5, 6, 0].includes(now().getDay()) ? 1 : 0;
+  const monday = mealMonday(), w = curWeek(), counts = weekCounts(w), names = Object.keys(counts);
+  $("recTitle").textContent = `${mealOff ? "다음 주" : "이번 주"} 레시피 · ${monday.getMonth() + 1}/${monday.getDate()}~`;
+  if (!names.length) { $("recShop").innerHTML = `<p class="sub">아직 고른 메뉴가 없어요. <a class="cal" href="#meal">메뉴 고르러 가기</a></p>`; $("recList").innerHTML = ""; return; }
+  const list = shoppingList(counts), noRecipe = names.filter(n => !recipeOf(n));
+  const home = [...new Set(names.flatMap(n => (recipeOf(n) || { h: [] }).h.map(x => parseIng(x).name)))];
+  const total = Math.round(list.reduce((a, x) => a + priceOf(x), 0) / 100) * 100, plates = Object.values(counts).reduce((a, b) => a + b, 0);
+  $("recShop").innerHTML = `<p class="sub">${names.map(n => `${esc(n)} ${counts[n]}접시`).join(" · ")}</p>
+    <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집 양념 제외)</p>
+    <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${esc(w.carted.slice(5, 16).replace("T", " "))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
+    <ul class="shop">${list.map(x => `<li><label><input type="checkbox"> ${esc(ingText(x))}</label> <a class="cal" href="${coupang(x.name)}" target="_blank" rel="noopener">쿠팡</a></li>`).join("")}</ul>
+    <p class="sub">집에 있는지 확인: ${esc(home.join(", "))}</p>${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
+  $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시 · 1회분 약 ${won(plateCost(n))}</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
+}
+
+// ---- 내 할 일·일정 ----
+function todoRow(t, k) {
+  const done = todoDone(t, k);
+  const late = !t.repeat && t.day < k;
+  return `<div class="card todo${done ? " done" : ""}"><button type="button" class="tick" data-tdone="${esc(t.id)}" aria-pressed="${done}" aria-label="${esc(t.title)} ${done ? "안 한 걸로 되돌리기" : "했어요"}">✓</button>
+    <div class="main"><span class="ttl">${esc(t.title)}</span><span class="meta">${t.at ? `<span class="time">${esc(t.at)}</span>` : ""}${late ? `<span class="st late">${fmtDay(D(t.day))}부터 미룬 일</span>` : ""}${t.repeat ? `<span class="chip c-같이">${esc(REPEAT[t.repeat])}</span>` : ""}${t.at && t.remind ? `<span>${t.remind >= 60 ? "1시간" : t.remind + "분"} 전 알림</span>` : t.at ? "<span>정각 알림</span>" : ""}</span></div>
+    <div class="tacts">${!t.repeat && !done ? `<button type="button" class="linkbtn" data-tlater="${esc(t.id)}">내일로</button>` : ""}<button type="button" class="linkbtn" data-tdel="${esc(t.id)}">삭제</button></div></div>`;
+}
+function renderTodos() {
+  const k = K(now());
+  const all = Object.values(S.todos);
+  const list = todosToday(all, me, k);
+  const left = list.filter(t => !todoDone(t, k)).length;
+  $("todoCount").textContent = list.length ? `${list.length - left}/${list.length} 끝` : "";
+  // 앞으로 7일 안의 한 번짜리 일정
+  const end = K(add(now(), 7));
+  const soon = all.filter(t => t.who === me && !t.repeat && t.day > k && t.day <= end && !todoDone(t, t.day))
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.at || "99").localeCompare(b.at || "99"));
+  $("todos").innerHTML = (list.length ? list.map(t => todoRow(t, k)).join("") : `<div class="empty">오늘 정해 둔 할 일이 없어요. 회의, 약속, 해야 할 일을 적어 두면 시간 맞춰 알려줄게요.</div>`)
+    + (soon.length ? `<ul class="feed card" aria-label="다가오는 일정">${soon.map(t => `<li><span class="when" style="margin-left:0">${fmtDay(D(t.day))}${t.at ? " " + esc(t.at) : ""}</span><span>${esc(t.title)}</span><button type="button" class="linkbtn" data-tdel="${esc(t.id)}">삭제</button></li>`).join("")}</ul>` : "");
+}
+let td = { day: 0, remind: 10, repeat: "" };
+function openTodo() {
+  td = { day: 0, remind: 10, repeat: "" };
+  $("todoTitle").value = ""; $("todoAt").value = ""; $("todoDate").value = "";
+  renderTodoSheet(); $("todoSheet").hidden = false; $("todoTitle").focus();
+}
+function renderTodoSheet() {
+  document.querySelectorAll("#todoDay [data-tday]").forEach(b => b.setAttribute("aria-pressed", String(td.day === +b.dataset.tday)));
+  $("todoDate").classList.toggle("on", td.day === "date");
+  document.querySelectorAll("#todoRemind [data-remind]").forEach(b => b.setAttribute("aria-pressed", String(td.remind === +b.dataset.remind)));
+  document.querySelectorAll("#todoRepeat [data-repeat]").forEach(b => b.setAttribute("aria-pressed", String(td.repeat === b.dataset.repeat)));
+  $("todoRemindRow").hidden = !$("todoAt").value;
+  $("todoSave").disabled = !$("todoTitle").value.trim();
+}
+async function saveTodo() {
+  const title = $("todoTitle").value.trim(); if (!title) return;
+  const at = $("todoAt").value || null;
+  const day = td.day === "date" ? ($("todoDate").value || K(now())) : K(add(now(), td.day));
+  const row = { id: newId("t"), who: me, title, day, at, remind: at ? td.remind : 0, repeat: td.repeat, done_on: [], created_at: new Date().toISOString() };
+  S.todos[row.id] = row; $("todoSheet").hidden = true; render();
+  toast(at ? `${fmtDay(D(day))} ${at}${row.remind ? ` ${row.remind >= 60 ? "1시간" : row.remind + "분"} 전에` : "에"} 알려줄게요` : "할 일을 적어 뒀어요", false);
+  try { await store.putTodo(row); } catch (e) { fail(e); }
+}
+async function toggleTodo(id) {
+  const t = S.todos[id]; if (!t) return;
+  const key = t.repeat ? K(now()) : t.day;
+  const on = (t.done_on || []).includes(key);
+  t.done_on = on ? t.done_on.filter(x => x !== key) : [...(t.done_on || []), key].slice(-120);
+  render();
+  if (!on) toast(pick(["끝! 잘했어 ✓", "하나 해치웠다 💪", "착착 하는 중 ✨"]), false);
+  try { await store.putTodo(t); } catch (e) { fail(e); }
+}
+async function laterTodo(id) {
+  const t = S.todos[id]; if (!t) return;
+  t.day = K(add(now(), 1)); render(); toast("내일로 옮겼어요", false);
+  try { await store.putTodo(t); } catch (e) { fail(e); }
+}
+async function deleteTodo(id) {
+  const t = S.todos[id]; if (!t) return;
+  if (t.repeat && !confirm(`"${t.title}" 반복 일정을 지울까? 앞으로 안 나와.`)) return;
+  delete S.todos[id]; render(); toast("지웠어요", false);
+  try { await store.delTodo(id); } catch (e) { fail(e); }
+}
+
 // 위쪽 별 개수를 누르면 그 사람의 별 기록이 떠요
 let starWho = null;
 function openStars(p) { starWho = p; renderFeed(); $("starSheet").hidden = false; }
@@ -452,8 +724,10 @@ async function renderPlan() {
   const per = days.map(d => mineT.filter(t => t.day === K(d)).reduce((s, t) => s + chore(t.chore_id).mins, 0));
   const max = Math.max(30, ...per);
   $("loadTitle").textContent = `${me}의 요일별 시간`;
+  const work = myWork();
   $("load").innerHTML = days.map((d, i) => `<div class="col${K(d) === K(today) ? " today" : ""}"><span>${per[i] ? per[i] + "분" : "&nbsp;"}</span>
-    <div class="barwrap"><div class="bar" style="height:${Math.max(3, Math.round((per[i] / max) * 52))}px"></div></div><span class="dayname">${DAYN[d.getDay()]}</span></div>`).join("");
+    <div class="barwrap"><div class="bar" style="height:${Math.max(3, Math.round((per[i] / max) * 52))}px"></div></div><span class="dayname">${DAYN[d.getDay()]}</span>${work ? `<span class="work">${isWorkday(work, d) ? "출근" : "쉬는 날"}</span>` : ""}</div>`).join("");
+  $("offRow").hidden = !work;
 
   const order = t => (isMine(t.who, me) ? 0 : 1);
   const sorted = tasks.sort((a, b) => order(a) - order(b) || a.day.localeCompare(b.day) || a.chore_id.localeCompare(b.chore_id));
@@ -465,7 +739,7 @@ async function renderPlan() {
       return `<button type="button" aria-pressed="${t.day === k}" data-move="${esc(t.id)}" data-day="${k}" ${done || past ? "disabled" : ""}>${DAYN[d.getDay()]}<small>${d.getDate()}</small></button>`;
     }).join("");
     return `<div class="card"><div class="top"><div class="main"><span class="name">${esc(c.name)}</span>
-      <span class="meta">${whoChip(t.who)}<span class="mins">약 ${c.mins}분</span>${done ? `<span class="donechip">완료 (${esc(t.done_by || "")})</span>` : ""}</span></div></div>
+      <span class="meta">${whoChip(t.who)}<span class="mins">약 ${c.mins}분</span>${done ? `<span class="donechip">완료 (${esc(t.done_by || "")})</span>` : ""}</span>${extraLine(t)}</div></div>
       <div class="days" data-who="${esc(t.who)}" role="group" aria-label="${esc(c.name)} 요일">${chips}</div></div>`;
   }).join("") : `<div class="empty">이 주에는 정해진 일이 없어요.</div>`;
 
@@ -481,7 +755,7 @@ function reportOf(p, monday) {
   const today = D(K(now()));
   const upTo = repOff === 0 ? today : add(monday, 7);
   const label = repOff === 0 ? "이번 주" : repOff === -1 ? "지난주" : "그 주";
-  return weekReport(chores(), Object.values(S.tasks), S.logs, p, monday, upTo, label);
+  return weekReport(choresOn(chores(), prefs(), K(monday)), Object.values(S.tasks), S.logs, p, monday, upTo, label);
 }
 function repList(items, mark) {
   return items.length ? `<ul class="replist">${items.map(i => `<li><span class="mark">${mark}</span><span>${esc(i.name)}</span>${i.count > 1 ? `<span class="cnt">${i.count}번</span>` : ""}</li>`).join("")}</ul>` : `<p class="sub">없어</p>`;
@@ -494,11 +768,15 @@ function renderReport() {
   $("repPrev").disabled = repOff <= REP_MIN; $("repNext").disabled = repOff >= 0;
   const reps = PEOPLE.map(p => reportOf(p, monday));
   const shown = isPar() ? reps : reps.filter(r => r.person === me);
+  const upTo = repOff === 0 ? add(D(K(now())), 1) : add(monday, 7);
+  const tw = isPar() ? null : todoWeek(Object.values(S.todos), me, monday, upTo);
   $("repMine").innerHTML = shown.map(r => `<section class="repcard">
     <div class="head"><h2>${isPar() ? esc(r.person) + "의 리포트" : "내 리포트"}</h2><span class="count">별 ${r.stars}개</span></div>
     <p class="repline">${esc(r.line)}</p>
     <div class="repcols"><div><h3>한 일 <span class="count">${r.done.reduce((a, i) => a + i.count, 0)}</span></h3>${repList(r.done, "✓")}</div>
-    <div><h3>못 한 일 <span class="count">${r.missed.reduce((a, i) => a + i.count, 0)}</span></h3>${repList(r.missed, "○")}</div></div></section>`).join("");
+    <div><h3>못 한 일 <span class="count">${r.missed.reduce((a, i) => a + i.count, 0)}</span></h3>${repList(r.missed, "○")}</div></div>
+    ${tw && (tw.done || tw.missed) ? `<p class="sub">내 할 일·일정: 끝낸 일 <b>${tw.done}개</b>${tw.missed ? ` · 못 끝낸 일 ${tw.missed}개` : " · 다 끝냈어 👑"}</p>` : ""}</section>`).join("");
+  document.querySelector(".repcompare").hidden = !isPar() && soloOn(prefs(), K(monday));
   const order = isPar() ? reps : [...reps].sort((a, b) => (a.person === me ? -1 : b.person === me ? 1 : 0));
   const max = Math.max(1, ...reps.map(r => r.stars));
   $("repCompare").innerHTML = order.map(r => `<div class="cmp">
@@ -522,8 +800,57 @@ function renderMy() {
   $("prefReport").value = p.report || "09:00";
   document.querySelectorAll("#v-my [data-kid]").forEach(e => { e.hidden = isPar(); });
   if (!isPar() && !$("defaults").dataset.dirty) renderDefaults();
+  if (!isPar() && !$("workDays").dataset.dirty) renderWork();
+  if (!isPar() && !$("soloCard").dataset.dirty) renderSolo();
   renderLook();
   refreshPushStatus();
+}
+// ---- 근무 시간 ----
+function renderWork() {
+  const w = myWork() || DEFAULT_WORK;
+  $("workDays").innerHTML = WEEK_ORDER.map(d => `<button type="button" aria-pressed="${w.days.includes(d)}" data-wday="${d}">${DAYN[d]}</button>`).join("");
+  $("workStart").value = w.start; $("workEnd").value = w.end; $("workLeave").value = w.leave || ""; $("workHome").value = w.home || ""; $("workAlarm").checked = w.alarm !== false;
+  $("prefBrief").value = (prefs()[me] || {}).brief ?? "07:30";
+  $("workOff").hidden = !myWork();
+  $("workStatus").textContent = myWork() ? "" : "아직 저장 안 했어요";
+}
+async function saveWork(off = false) {
+  const p = prefs();
+  const days = [...document.querySelectorAll("#workDays [aria-pressed=true]")].map(b => +b.dataset.wday);
+  const work = off ? null : { days, start: $("workStart").value || "09:00", end: $("workEnd").value || "18:00", leave: $("workLeave").value || "", home: $("workHome").value || "", alarm: $("workAlarm").checked };
+  S.household = { ...S.household, prefs: { ...p, [me]: { ...(p[me] || {}), work, brief: $("prefBrief").value } } };
+  delete $("workDays").dataset.dirty;
+  render();
+  $("workStatus").textContent = off ? "근무 시간을 지웠어요" : "저장했어요"; $("workStatus").className = "status good";
+  try { await store.saveHousehold(S.household); } catch (e) { fail(e); }
+}
+// ---- 혼자 모드 ----
+function renderSolo() {
+  const so = prefs().solo || {};
+  const on = solo();
+  const routine = soloList(prefs());
+  $("soloCard").innerHTML = `<p class="status ${on ? "good" : ""}">${on ? `켜져 있어요 · ${fmtDay(D(so.until))}까지` : "꺼져 있어요"}</p>
+    <p class="sub">두리가 집에 없을 때 켜요. 두리 알림은 멈추고, 원래 집안일 대신 아래 내리 루틴으로 계획을 만들어요. 날짜가 지나면 원래대로 돌아가요.</p>
+    <div class="field"><label for="soloUntil">언제까지</label><input type="date" id="soloUntil" value="${esc(on ? so.until : SOLO_DEFAULT)}"></div>
+    <p class="sub">내리 루틴${on ? " · 요일은 아래 기본 요일에서 바꿔요" : ""}</p>
+    <ul class="feed">${routine.map(c => `<li><span>${esc(c.name)}</span><span class="when">${esc(freqLabel(c))} · ${c.mins}분</span></li>`).join("")}</ul>
+    <div class="btnrow"><button type="button" class="btn" id="soloSave">${on ? "바꾼 내용 저장" : "혼자 모드 켜기"}</button>${on ? `<button type="button" class="btn ghost small" id="soloOff">혼자 모드 끄기</button>` : ""}</div>
+    <p class="sub">켜거나 끄면 오늘부터의 집안일 계획을 새로 만들어요.</p>`;
+}
+async function applySolo(off) {
+  const p = prefs();
+  const until = $("soloUntil").value || SOLO_DEFAULT;
+  const next = off ? null : { ...(p.solo || {}), until };
+  S.household = { ...S.household, prefs: { ...p, solo: next } };
+  const todayK = K(now());
+  for (const t of Object.values(S.tasks)) if (t.status === "todo" && t.day >= todayK) delete S.tasks[t.id];
+  const weeks = [thisMonday(), add(thisMonday(), 7)].filter((m, i) => i === 0 || S.weeks[K(m)]);
+  const rows = weeks.flatMap(m => planWeekFor(chores(), S.household.prefs, m, todayK));
+  rows.forEach(r => { if (!S.tasks[r.id]) S.tasks[r.id] = r; });
+  delete $("soloCard").dataset.dirty; delete $("defaults").dataset.dirty;
+  render();
+  toast(off ? "혼자 모드를 껐어요. 두리 일이 다시 돌아와요" : `${fmtDay(D(until))}까지 혼자 모드예요. 집안일 계획을 새로 만들었어요`, false);
+  try { await store.saveHousehold(S.household); await store.delTodoFrom(todayK); await store.upsertTasks(rows); } catch (e) { fail(e); }
 }
 function renderLook() {
   const lk = lookOf(me);
@@ -543,9 +870,12 @@ function dayButtons(name, selected, multi, who) {
   return `<div class="days" role="group" data-who="${esc(who)}" data-group="${name}" data-multi="${multi ? 1 : 0}">${WEEK_ORDER.map(d =>
     `<button type="button" aria-pressed="${selected.includes(d)}" data-pick="${d}">${DAYN[d]}</button>`).join("")}</div>`;
 }
+// 혼자 모드면 내리 루틴의 요일을, 아니면 원래 집안일의 요일을 고쳐요
+const editList = () => (solo() ? soloList(prefs()) : chores());
 function renderDefaults() {
-  $("defaults").innerHTML = chores().filter(c => !["daily", "turn"].includes(c.freq)).map(c => {
-    const whoSel = c.freq === "alt" ? `<span class="chip c-번갈아">번갈아</span>` :
+  const alone = solo();
+  $("defaults").innerHTML = editList().filter(c => !["daily", "turn"].includes(c.freq)).map(c => {
+    const whoSel = alone ? "" : c.freq === "alt" ? `<span class="chip c-번갈아">번갈아</span>` :
       `<select data-who="${esc(c.id)}" aria-label="${esc(c.name)} 담당">${["내리", "두리", "같이"].map(w => `<option ${w === c.who ? "selected" : ""}>${w}</option>`).join("")}</select>`;
     const picker = c.freq === "alt"
       ? PEOPLE.map(p => `<div class="field"><span class="chip c-${p}">${p} 차례</span></div>${dayButtons(`${c.id}:${p}`, [c.altDays[p]], false, p)}`).join("")
@@ -610,6 +940,27 @@ async function moveTask(id, day) {
   t.day = day; renderPlan();
   try { await store.updateTask(id, { day }); } catch (e) { fail(e); }
 }
+// 출근하는 날에 잡힌 오래 걸리는 일(30분 이상, 장보기처럼 stay인 일은 빼고)을 그 주의 남은 쉬는 날로 옮겨요
+async function moveToOffDays() {
+  const w = myWork(); if (!w) return;
+  const monday = add(thisMonday(), planWeek * 7), wk = K(monday), todayK = K(now());
+  const off = [0, 1, 2, 3, 4, 5, 6].map(i => add(monday, i)).filter(d => K(d) >= todayK && !isWorkday(w, d)).map(K);
+  if (!off.length) { $("offStatus").textContent = "이 주에는 남은 쉬는 날이 없어요."; return; }
+  const mine = Object.values(S.tasks).filter(t => t.week === wk && t.who === me);
+  const heavy = mine.filter(t => t.status === "todo" && t.day >= todayK && isWorkday(w, D(t.day)) && chore(t.chore_id).mins >= 30 && !chore(t.chore_id).stay)
+    .sort((a, b) => chore(b.chore_id).mins - chore(a.chore_id).mins);
+  const load = k => mine.filter(t => t.day === k).reduce((s, t) => s + chore(t.chore_id).mins, 0);
+  const moved = [];
+  for (const t of heavy) {
+    const ok = off.filter(k => !mine.some(x => x.day === k && x.chore_id === t.chore_id));
+    if (!ok.length) continue;
+    const to = ok.sort((a, b) => load(a) - load(b))[0];
+    t.day = to; moved.push(t);
+  }
+  $("offStatus").textContent = moved.length ? `${moved.length}개를 쉬는 날로 옮겼어요.` : "옮길 일이 없어요. 이미 가벼워요!";
+  renderPlan(); render();
+  try { for (const t of moved) await store.updateTask(t.id, { day: t.day }); } catch (e) { fail(e); }
+}
 async function confirmPlan() {
   const wk = K(add(thisMonday(), planWeek * 7));
   S.weeks[wk] = { monday: wk, planned: true, planned_by: me };
@@ -624,7 +975,8 @@ async function savePrefs() {
   try { await store.saveHousehold(S.household); toast("알림 시간을 저장했어요", false); } catch (e) { fail(e); }
 }
 async function saveDefaults() {
-  const list = chores().map(c => ({ ...c }));
+  const alone = solo();
+  const list = editList().map(c => ({ ...c }));
   for (const c of list) {
     const card = document.querySelector(`[data-chore-card="${c.id}"]`);
     if (!card) continue;
@@ -634,7 +986,7 @@ async function saveDefaults() {
     if (c.freq === "alt") { c.altDays = { ...c.altDays }; for (const p of PEOPLE) { const d = picked(`${c.id}:${p}`); if (d.length) c.altDays[p] = d[0]; } }
     else { const d = picked(c.id); if (d.length) c.days = d.sort((a, b) => WEEK_ORDER.indexOf(a) - WEEK_ORDER.indexOf(b)); }
   }
-  S.household = { ...S.household, chores: list };
+  S.household = alone ? { ...S.household, prefs: { ...prefs(), solo: { ...prefs().solo, chores: list } } } : { ...S.household, chores: list };
   delete $("defaults").dataset.dirty;
   try {
     await store.saveHousehold(S.household);
@@ -642,7 +994,7 @@ async function saveDefaults() {
     const nm = add(thisMonday(), 7), wk = K(nm);
     let msg = "기본 요일을 저장했어요.";
     if (S.weeks[wk] && !S.weeks[wk].planned) {
-      const rows = generateWeek(list, nm);
+      const rows = planWeekFor(chores(), prefs(), nm);
       for (const t of Object.values(S.tasks)) if (t.week === wk && t.status === "todo") delete S.tasks[t.id];
       await store.delWeekTodo(wk);
       rows.forEach(r => { if (!S.tasks[r.id]) S.tasks[r.id] = r; });
@@ -715,13 +1067,16 @@ async function testPush() {
 
 // ---- 화면 전환 ----
 function route() {
-  const v = (location.hash || "#today").slice(1);
-  let view = ["today", "plan", "report", "my"].includes(v) ? v : "today";
-  if (view === "plan" && isPar()) view = "today";
+  let v = (location.hash || "#today").slice(1);
+  if (v === "recipes-next" || v === "recipes-this") { mealOff = v === "recipes-next" ? 1 : 0; v = "recipes"; } // 장바구니 자동 담기에서 주를 정해서 열어요
+  let view = ["today", "plan", "meal", "recipes", "report", "my"].includes(v) ? v : "today";
+  if ((view === "plan" || view === "meal" || view === "recipes") && isPar()) view = "today";
   document.querySelector('.tabs [data-tab="plan"]').hidden = isPar();
+  document.querySelector('.tabs [data-tab="meal"]').hidden = isPar();
   document.querySelector(".tabs").style.gridTemplateColumns = isPar() ? "repeat(3, 1fr)" : "";
-  for (const name of ["today", "plan", "report", "my"]) $("v-" + name).hidden = name !== view;
-  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  for (const name of ["today", "plan", "meal", "recipes", "report", "my"]) $("v-" + name).hidden = name !== view;
+  const tab = view === "recipes" ? "meal" : view;
+  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   render();
   window.scrollTo(0, 0);
 }
@@ -732,12 +1087,47 @@ function render() {
   const v = (location.hash || "#today").slice(1);
   if (v === "plan") renderPlan();
   if (v === "report") renderReport();
+  if (v === "meal" && $("mealSheet").hidden) renderMeal();
+  if (v === "recipes" || v === "recipes-next" || v === "recipes-this") renderRecipes();
   if (v === "my") renderMy();
 }
 
 document.addEventListener("click", e => {
   const el = e.target.closest("button"); if (!el) return;
   if (el.id === "askOpen") return openAsk();
+  if (el.id === "todoOpen") return openTodo();
+  if (el.dataset.mw !== undefined) { mealOff = +el.dataset.mw; return renderMeal(); }
+  if (el.dataset.mday) return openMealDay(+el.dataset.mday);
+  if (el.dataset.mpick !== undefined) return openRecipe(el.dataset.mpick);
+  if (el.dataset.mrec !== undefined) return openRecipe(el.dataset.mrec);
+  if (el.id === "recipeAdd") { $("recipeSheet").hidden = true; if ($("mealSheet").hidden) { const m = (curWeek().menus || []).filter(n => n !== recipeName); return setMealWeek({ menus: m }); } return pickMeal(recipeName); }
+  if (el.id === "recipeClose") { $("recipeSheet").hidden = true; return; }
+  if (el.id === "mealSave") return pickMeal($("mealText").value.trim());
+  if (el.id === "mealNone") return pickMeal("");
+  if (el.id === "mealClose") { $("mealSheet").hidden = true; return; }
+  if (el.dataset.mset !== undefined) return applySet(+el.dataset.mset);
+  if (el.id === "mealClear") { if (confirm("이 주 식단을 다 비울까?")) setMealWeek({}, true); return; }
+  if (el.id === "mealAdd") return openMealDay(0);
+  if (el.id === "mealConfirm") { setMealWeek({ confirmed: new Date().toISOString() }); return toast("이번 주 메뉴 확정! 쿠팡 장바구니에 담을게요", false); }
+  if (el.id === "mealUnconfirm") { setMealWeek({ confirmed: "", carted: "" }); return toast("확정을 풀었어요", false); }
+  if (el.id === "cartDone") { setMealWeek({ carted: new Date().toISOString() }); renderRecipes(); return toast("장바구니 담음으로 표시했어요", false); }
+  if (el.dataset.mout) return toggleOut(+el.dataset.mout);
+  if (el.dataset.mrm !== undefined) { const m = [...(curWeek().menus || [])]; m.splice(+el.dataset.mrm, 1); return setMealWeek({ menus: m }); }
+  if (el.id === "mealOutBtn") { $("mealSheet").hidden = true; return toggleOut(mealDay); }
+  if (el.id === "todoSave") return saveTodo();
+  if (el.id === "todoClose") { $("todoSheet").hidden = true; return; }
+  if (el.dataset.tday !== undefined) { td.day = +el.dataset.tday; return renderTodoSheet(); }
+  if (el.dataset.remind !== undefined) { td.remind = +el.dataset.remind; return renderTodoSheet(); }
+  if (el.dataset.repeat !== undefined) { td.repeat = el.dataset.repeat; return renderTodoSheet(); }
+  if (el.dataset.tdone) return toggleTodo(el.dataset.tdone);
+  if (el.dataset.tlater) return laterTodo(el.dataset.tlater);
+  if (el.dataset.tdel) return deleteTodo(el.dataset.tdel);
+  if (el.id === "toOffDays") return moveToOffDays();
+  if (el.dataset.wday !== undefined) { el.setAttribute("aria-pressed", String(el.getAttribute("aria-pressed") !== "true")); $("workDays").dataset.dirty = "1"; $("workStatus").textContent = "저장을 눌러야 바뀌어요"; $("workStatus").className = "status"; return; }
+  if (el.id === "saveWork") return saveWork(false);
+  if (el.id === "workOff") return saveWork(true);
+  if (el.id === "soloSave") return applySolo(false);
+  if (el.id === "soloOff") return applySolo(true);
   if (el.dataset.compose) return openMsg();
   if (el.dataset.reply) return openMsg(el.dataset.reply);
   if (el.dataset.to) { msg.to = el.dataset.to; rerollMsg(); return renderMsgSheet(); }
@@ -782,6 +1172,11 @@ document.addEventListener("click", e => {
   if (el.dataset.p && !PARENT) { me = el.dataset.p; try { localStorage.setItem("me", me); } catch (x) {} route(); return showNewStickers(); }
 });
 $("defaults").addEventListener("input", () => { $("defaults").dataset.dirty = "1"; });
+for (const id of ["workStart", "workEnd", "workLeave", "workHome", "prefBrief", "workAlarm"]) $(id).addEventListener("input", () => { $("workDays").dataset.dirty = "1"; $("workStatus").textContent = "저장을 눌러야 바뀌어요"; $("workStatus").className = "status"; });
+$("soloCard").addEventListener("input", () => { $("soloCard").dataset.dirty = "1"; });
+$("todoTitle").addEventListener("input", renderTodoSheet);
+$("todoAt").addEventListener("input", renderTodoSheet);
+$("todoDate").addEventListener("input", () => { td.day = "date"; renderTodoSheet(); });
 $("undoBtn").addEventListener("click", doUndo);
 $("cheerUndo").addEventListener("click", doUndo);
 $("cheerOk").addEventListener("click", () => { $("cheer").hidden = true; showNewStickers(); });
@@ -802,7 +1197,7 @@ async function reload() {
   const data = await store.load();
   S = { household: data.household, tasks: Object.fromEntries(data.tasks.map(t => [t.id, t])), logs: data.logs, weeks: Object.fromEntries(data.weeks.map(w => [w.monday, w])),
     requests: Object.fromEntries((data.requests || []).map(r => [r.id, r])), stickers: data.stickers || [],
-    messages: Object.fromEntries((data.messages || []).map(m => [m.id, m])) };
+    messages: Object.fromEntries((data.messages || []).map(m => [m.id, m])), todos: Object.fromEntries((data.todos || []).map(t => [t.id, t])), meal: data.meal || {} };
   await ensureWeek(thisMonday());
   render();
   showNewStickers();

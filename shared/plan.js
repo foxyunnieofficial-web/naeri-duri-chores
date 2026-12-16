@@ -57,9 +57,9 @@ export function generateWeek(chores, monday, fromDay = "") {
     if (c.freq === "weekly") c.days.forEach((d, i) => push(c, c.who, d, i));
     if (c.freq === "biweekly" && even(weekIndex(monday))) c.days.forEach((d, i) => push(c, c.who, d, i));
     if (c.freq === "monthly") {
-      // 그 달의 첫째 주(그 주의 일요일이 1~7일)에만
-      const sun = add(monday, 6);
-      if (sun.getDate() <= 7) c.days.forEach((d, i) => push(c, c.who, d, i));
+      // 그 달의 n째 주(그 주의 일요일이 n째 7일 안)에만. nth가 없으면 첫째 주
+      const sun = add(monday, 6), n = c.nth || 1;
+      if (sun.getDate() > (n - 1) * 7 && sun.getDate() <= n * 7) c.days.forEach((d, i) => push(c, c.who, d, i));
     }
     if (c.freq === "alt") { const who = altWho(c, monday); push(c, who, c.altDays[who], 0); }
   }
@@ -72,7 +72,7 @@ export function freqLabel(c) {
   const days = (c.days || []).slice().sort((a, b) => WEEK_ORDER.indexOf(a) - WEEK_ORDER.indexOf(b)).map(d => DAYN[d]).join("·");
   if (c.freq === "weekly") return `주 ${c.days.length}회 (${days})`;
   if (c.freq === "biweekly") return `2주에 1번 (${days})`;
-  if (c.freq === "monthly") return `월 1회 (첫 주 ${days})`;
+  if (c.freq === "monthly") return `월 1회 (${["첫", "둘째", "셋째", "넷째"][(c.nth || 1) - 1]} 주 ${days})`;
   if (c.freq === "alt") return `주 1회 번갈아 (두리 ${DAYN[c.altDays["두리"]]}·내리 ${DAYN[c.altDays["내리"]]})`;
   if (c.freq === "daily") return "매일";
   if (c.freq === "turn") return c.note || "필요할 때";
@@ -327,4 +327,140 @@ export function reportCompare(r) {
   if (!r.done.length) return `${r.person}는 ${label}에 아직 별이 없어`;
   const last = r.done[r.done.length - 1];
   return `${r.person}는 ${label}에 ${nameList(r.done)}${eulReul(last.count > 1 ? "번" : last.name)} 했어`;
+}
+
+// ---- 혼자 모드 ----
+// prefs.solo = { until: "YYYY-MM-DD", chores?: 내리 루틴 }
+// until 날짜까지 원래 집안일 대신 내리 루틴(SOLO_CHORES)만 쓰고 두리 알림은 멈춰요. 날짜가 지나면 원래대로.
+// 혼자 모드에서 쓰는 내리 루틴 (평일 퇴근 후에 가벼운 일 하나씩, 주말은 밀프렙이라 청소기·밀대·냉장고만)
+// stay: "쉬는 날로 옮기기"에서 옮기지 않는 일 (장보기는 금요일)
+export const SOLO_CHORES = [
+  { id: "s_laundry", name: "빨래",              who: "내리", mins: 20, freq: "weekly",  days: [1], note: "돌리고 자기 전에 널기" },
+  { id: "s_toilet",  name: "변기 청소",         who: "내리", mins: 10, freq: "weekly",  days: [2] },
+  { id: "s_mop",     name: "밀대걸레",          who: "내리", mins: 15, freq: "weekly",  days: [3, 6], note: "토요일은 청소기 다음에" },
+  { id: "s_shop",    name: "장보기",            who: "내리", mins: 60, freq: "weekly",  days: [5], note: "주말 밀프렙 재료", stay: true },
+  { id: "s_vacuum",  name: "청소기 돌리기",     who: "내리", mins: 20, freq: "weekly",  days: [6] },
+  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "밀프렙 전에 자리 비우기" },
+  { id: "s_mealprep", name: "밀프렙",           who: "내리", mins: 150, freq: "weekly", days: [0], stay: true },
+  { id: "s_steam",   name: "스팀청소",          who: "내리", mins: 40, freq: "monthly", days: [0], nth: 1 },
+  { id: "s_bedding", name: "이불 빨래",         who: "내리", mins: 20, freq: "monthly", days: [6], nth: 2 },
+  { id: "s_bath",    name: "화장실 청소",       who: "내리", mins: 30, freq: "monthly", days: [0], nth: 3 },
+];
+export const soloList = prefs => (prefs && prefs.solo && prefs.solo.chores) || SOLO_CHORES;
+export const soloOn = (prefs, dayK) => !!(prefs && prefs.solo && prefs.solo.until && dayK <= prefs.solo.until);
+export const soloChores = (chores, solo) => ((solo && solo.chores) || SOLO_CHORES).map(c => ({ ...c, who: "내리" }));
+// 그날 쓰는 집안일 목록
+export const choresOn = (chores, prefs, dayK) => (soloOn(prefs, dayK) ? soloChores(chores, prefs.solo) : chores);
+// 혼자 모드를 생각한 한 주 계획 (혼자 모드가 끝나는 날 다음부터는 원래 계획)
+export function planWeekFor(chores, prefs, monday, fromDay = "") {
+  const solo = prefs && prefs.solo;
+  if (!solo || !solo.until) return generateWeek(chores, monday, fromDay);
+  const a = generateWeek(soloChores(chores, solo), monday, fromDay).filter(t => t.day <= solo.until);
+  const b = generateWeek(chores, monday, fromDay).filter(t => t.day > solo.until);
+  return [...a, ...b].sort((x, y) => x.day.localeCompare(y.day));
+}
+
+// ---- 근무 시간 ----
+// prefs[사람].work = { days: [1..5], start: "09:00", end: "18:00" }
+// leave: 집에서 나가는 시각, home: 집에 오는 시각
+export const DEFAULT_WORK = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", leave: "08:00", home: "18:40" };
+export const workOf = (prefs, p) => (prefs && prefs[p] && prefs[p].work) || null;
+export const isWorkday = (work, d) => !!work && work.days.includes(d.getDay());
+// 집에서 나가기 전 알람 (분 전). work.alarm === false면 안 울려요
+export const LEAVE_ALARMS = [10, 1];
+export const leaveText = (lead, leave) => lead > 1
+  ? { title: `🚪 집에서 나가기 ${lead}분 전!`, body: `${leave}에 나가요. 폰·지갑·출입증·도시락 챙겼지?` }
+  : { title: "🚪 1분 뒤 출발! 지금 신발 신어", body: `${leave} 출발. 오늘도 화이팅 💪` };
+export const hm = mins => { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h}시간${m ? ` ${m}분` : ""}` : `${m}분`; };
+export const toMins = hhmm => { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+
+// ---- 내 할 일·일정 ----
+// todo = { id, who, title, day, at("HH:MM"|null), remind(분 전), repeat(""|daily|weekdays|weekly), done_on: [날짜] }
+export const REPEAT = { "": "한 번", daily: "매일", weekdays: "평일", weekly: "매주" };
+export function todoOn(t, dayK) {
+  if (dayK < t.day) return false;
+  if (!t.repeat) return dayK === t.day;
+  const dow = D(dayK).getDay();
+  if (t.repeat === "daily") return true;
+  if (t.repeat === "weekdays") return dow >= 1 && dow <= 5;
+  if (t.repeat === "weekly") return dow === D(t.day).getDay();
+  return false;
+}
+// 반복하는 일은 그날 했는지, 한 번 하는 일은 했는지
+export const todoDone = (t, dayK) => (t.done_on || []).includes(t.repeat ? dayK : t.day);
+// 오늘 볼 할 일: 오늘 할 일 + 지난날 못 끝낸 한 번짜리 (시간 순, 시간 없는 건 뒤로)
+export function todosToday(todos, who, todayK) {
+  return todos.filter(t => t.who === who && (todoOn(t, todayK) || (!t.repeat && t.day < todayK && !todoDone(t, todayK))))
+    .sort((a, b) => (a.at || "99:99").localeCompare(b.at || "99:99") || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+}
+// 한 주(월~upTo 전날)에 끝낸 할 일 수와 못 끝낸 할 일 수
+export function todoWeek(todos, who, monday, upTo) {
+  let done = 0, missed = 0;
+  for (let d = monday; d < upTo && diff(d, monday) < 7; d = add(d, 1)) {
+    const k = K(d);
+    for (const t of todos) {
+      if (t.who !== who || !todoOn(t, k)) continue;
+      if (t.repeat ? todoDone(t, k) : (t.done_on || []).length) done++;
+      else missed++;
+    }
+  }
+  return { done, missed };
+}
+
+// ---- 밀프렙 ----
+// 일요일에 평일 저녁 5접시를 만들어요. 식단은 mealprep 테이블 data.weeks["월요일 날짜"] = { menus: [이번 주 만들 메뉴], out: [저녁 약속 있는 요일] }
+// 메뉴를 고르면 약속 없는 날에 차례로 돌려 넣어요. 예전처럼 요일 숫자(1~5)에 메뉴를 직접 넣으면 그 날은 그 메뉴로 고정돼요.
+// 메뉴 후보는 이 프로젝트의 "밀프렙 메뉴" 문서(2026-12-16 저녁 기준)를 옮겨 온 거예요. 문서와 자동으로 맞춰지지는 않아요.
+export const MEAL_DOC = "https://claude.ai/artifact/AiLWtdRfXHZS4N6KYzgnVT";
+export const MEAL_CATS = [
+  ["중국 본토 요리", ["마파두부 덮밥", "토마토 달걀볶음 & 닭가슴살", "어향가지 돼지볶음", "궁보계정 덮밥", "회과육 (돼지고기 양배추볶음)", "수자육편 (얼큰 돼지고기 숙주·배추)", "경장육슬 덮밥", "지삼선 & 돼지고기", "부추 계란 돼지고기볶음", "홍소 닭다리살 감자조림"]],
+  ["서양 요리 (파스타·샌드위치·스튜)", ["볼로네제 통밀 파스타", "미트볼 토마토 파스타", "새우 아라비아타 파스타", "닭다리살 버섯 크림 파스타 (라이트)", "치킨 페스토 치아바타 샌드위치", "풀드포크 샌드위치 & 코울슬로", "비프 스튜 (감자·당근 듬뿍)", "칠리 콘 카르네", "헝가리안 굴라시", "치킨 카치아토레", "화이트빈 소시지 스튜"]],
+  ["한식 일품", ["제육덮밥", "닭갈비 덮밥", "오징어 덮밥", "불고기 비빔밥", "김치 돼지고기 볶음밥 & 계란", "소고기 무 국밥", "낙지 덮밥"]],
+  ["일식 일품 (돈부리·오차즈케)", ["규동", "오야코동", "부타동", "차슈동", "닭고기 소보로동 (3색)", "연어 오차즈케", "명란 오차즈케 & 닭가슴살", "일본식 함박 덮밥"]],
+  ["동남아 요리", ["팟타이 (새우·두부)", "팟카파오 (태국식 바질 닭볶음)", "태국식 그린커리 닭고기", "얌운센 (새우 당면 샐러드)", "분짜 스타일 돼지고기 쌀국수볼", "베트남 소고기 쌀국수", "나시고랭 & 계란", "미고랭"]],
+  ["그릭·터키·지중해", ["그릭 치킨 수블라키 & 차지키", "샥슈카 & 병아리콩", "하리사 닭고기 병아리콩 스튜", "치킨 기로스 볼 (차지키·토마토·적양파)", "터키식 쾨프테 & 불구르 필라프", "아다나 케밥 볼 (매콤 다진 소고기)", "무사카 (가지·다진 소고기 토마토 그라탕)", "터키식 렌틸 수프 & 레몬 닭가슴살", "그릭 레몬 치킨 오르조", "페타 시금치 닭고기 볼 (스파나코피타 맛)"]],
+  ["토마토·치즈", ["구운 치킨 파르미자나 & 토마토소스", "소고기 가지 라자냐 (면 적게)", "매콤 토마토 닭다리살 스튜 (아라비아타 맛)", "페타 토마토 오븐 파스타 & 닭가슴살", "미트볼 토마토 치즈 그라탕", "로제 닭고기 뇨끼", "에그 인 헬 & 모차렐라 (치즈 샥슈카)"]],
+  ["인도·중동", ["버터치킨 커리", "치킨 티카 마살라 볼", "치킨 샤와르마 볼", "키마 커리 (다진 소고기·완두콩)"]],
+  ["멕시칸", ["치폴레 닭고기 부리또볼", "소고기 타코 라이스", "치킨 파히타 볼"]],
+  ["대만·홍콩", ["루러우판 (대만식 돼지고기 간장조림 덮밥)", "삼배계 (바질 간장 닭볶음)", "차슈 & 청경채 덮밥"]],
+];
+// 재료를 같이 쓰는 한 주 세트 (두 메뉴를 번갈아). 비용은 쿠팡 어림값(평일 5접시, 0.7인분), 1회용 소스 값 포함
+// 마지막 두 세트(지중해·토마토치즈)는 앱에만 있어요 (문서에는 안 넣음)
+export const MEAL_SETS = [
+  { name: "중국 다짐육", a: "마파두부 덮밥", b: "어향가지 돼지볶음", shop: "돼지 다짐육 550g, 두부 1모, 가지 3개, 대파, 양파, 표고 + 마파두부 소스(3~4인분), 어향육슬 소스", protein: 22, week: 23500, plate: 4700 },
+  { name: "중국 돼지 슬라이스", a: "수자육편 (얼큰 돼지고기 숙주·배추)", b: "회과육 (돼지고기 양배추볶음)", shop: "돼지 앞다리 슬라이스 600g, 숙주, 알배추, 양배추, 대파, 피망 + 하이디라오 수자육편 소스, 회과육 소스", protein: 23, week: 26000, plate: 5200 },
+  { name: "닭다리살", a: "궁보계정 덮밥", b: "팟카파오 (태국식 바질 닭볶음)", shop: "닭다리살 600g, 파프리카, 양파, 대파, 그린빈, 계란 + 궁보계정 소스, 팟카파오 소스", protein: 23, week: 23000, plate: 4600 },
+  { name: "새우·두부", a: "팟타이 (새우·두부)", b: "나시고랭 & 계란", shop: "새우 400g, 두부 1모, 계란, 숙주, 쪽파, 쌀국수면 + 팟타이 소스, 나시고랭 양념", protein: 22, week: 23500, plate: 4700 },
+  { name: "다진 소고기", a: "칠리 콘 카르네", b: "볼로네제 통밀 파스타", shop: "다진 소고기 550g, 토마토캔 2개, 강낭콩캔, 양파, 당근, 파프리카 + 칠리 시즈닝, 토마토 파스타소스(반 병)", protein: 24, week: 24000, plate: 4800 },
+  { name: "닭고기·계란", a: "오야코동", b: "닭고기 소보로동 (3색)", shop: "닭다리살 600g, 계란 10개, 양파, 대파, 시금치, 당근 + 돈부리 소스(쯔유)", protein: 25, week: 19000, plate: 3800 },
+  { name: "돼지 앞다리", a: "제육덮밥", b: "부타동", shop: "돼지 앞다리 600g, 양배추, 양파, 대파, 당근, 깻잎 + 제육 양념 소스, 부타동 소스", protein: 24, week: 21000, plate: 4200 },
+  { name: "지중해 닭가슴살", a: "치킨 기로스 볼 (차지키·토마토·적양파)", b: "그릭 레몬 치킨 오르조", shop: "닭다리살 600g, 그릭요거트, 오이, 방울토마토, 적양파, 레몬, 시금치, 페타, 오르조 + 기로스 시즈닝", protein: 25, week: 24000, plate: 4800 },
+  { name: "토마토·치즈 소고기", a: "무사카 (가지·다진 소고기 토마토 그라탕)", b: "소고기 가지 라자냐 (면 적게)", shop: "다진 소고기 500g, 가지 3개, 토마토캔 2개, 모차렐라 200g, 양파, 라자냐면 조금 + 토마토 파스타소스(반 병)", protein: 23, week: 26000, plate: 5200 },
+];
+export const MEAL_DAYS = [1, 2, 3, 4, 5];
+export const mealWeek = (meal, monday) => ((meal && meal.weeks) || {})[K(mondayOf(monday))] || {};
+// 그 주 요일별 메뉴: { 1..5: 메뉴 | null }. 저녁 약속 있는 날은 null, 고른 메뉴는 남은 날에 차례로
+export function mealPlan(w) {
+  w = w || {};
+  const out = new Set(w.out || []), menus = (w.menus || []).filter(Boolean), res = {};
+  let i = 0;
+  for (const d of MEAL_DAYS) {
+    if (out.has(d)) res[d] = null;
+    else if (w[d]) res[d] = w[d];
+    else res[d] = menus.length ? menus[i++ % menus.length] : null;
+  }
+  return res;
+}
+export const mealPicked = w => !!w && ((w.menus || []).some(Boolean) || MEAL_DAYS.some(d => w[d]));
+export const mealPlates = w => MEAL_DAYS.filter(d => !(w && w.out || []).includes(d)).length;
+// 그날 먹는 메뉴 (정한 게 없으면 null)
+export const mealOn = (meal, d) => mealPlan(mealWeek(meal, d))[d.getDay()] || null;
+export const mealOut = (meal, d) => (mealWeek(meal, d).out || []).includes(d.getDay());
+// 장보기(금)·밀프렙(일)에 붙는 말: 다음 주 식단
+export function choreExtra(choreId, day, meal) {
+  if (!["s_shop", "s_mealprep"].includes(choreId)) return "";
+  const w = mealWeek(meal, add(mondayOf(day), 7)), plan = mealPlan(w);
+  const names = [...new Set(MEAL_DAYS.map(d => plan[d]).filter(Boolean))];
+  const out = (w.out || []).length ? ` · 저녁 약속 ${w.out.map(d => DAYN[d]).join("·")}` : "";
+  return names.length ? `다음 주 ${mealPlates(w)}접시: ${names.join(", ")}${out}` : "다음 주 식단을 아직 안 정했어요";
 }

@@ -18,7 +18,7 @@ function supabaseStore(cfg, viewer) {
     async load() {
       const since = K(add(mondayOf(new Date()), -35)); // 리포트에서 4주 전까지 봐요
       const recent = new Date(Date.now() - 14 * 864e5).toISOString();
-      const [hh, tasks, logs, weeks, requests, stickers, messages] = await Promise.all([
+      const [hh, tasks, logs, weeks, requests, stickers, messages, todos, meal] = await Promise.all([
         sb.from("household").select("*").eq("id", 1).maybeSingle().then(must),
         sb.from("tasks").select("*").or(`status.eq.todo,day.gte.${since}`).then(must),
         sb.from("logs").select("*").then(must),
@@ -27,15 +27,21 @@ function supabaseStore(cfg, viewer) {
         (par ? sb.from("stickers").select("*").eq("from_p", viewer) : sb.from("stickers").select("*")).then(must),
         (par ? sb.from("messages").select("*").or(`from_p.eq.${viewer},to_p.eq.${viewer}`) : sb.from("messages").select("*"))
           .gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString()).then(must),
+        par ? [] : sb.from("todos").select("*").then(must),
+        par ? null : sb.from("mealprep").select("data").eq("id", 1).maybeSingle().then(must),
       ]);
       let household = hh;
       if (!household) { household = seed(); await sb.from("household").upsert(household).then(must); }
-      return { household, tasks, logs, weeks, requests, stickers, messages };
+      return { household, tasks, logs, weeks, requests, stickers, messages, todos, meal: (meal && meal.data) || {} };
     },
     upsertTasks: rows => sb.from("tasks").upsert(rows, { onConflict: "id", ignoreDuplicates: true }).then(must),
     updateTask: (id, patch) => sb.from("tasks").update(patch).eq("id", id).then(must),
     putTask: row => sb.from("tasks").upsert(row).then(must),
     delWeekTodo: wk => sb.from("tasks").delete().eq("week", wk).eq("status", "todo").then(must),
+    delTodoFrom: day => sb.from("tasks").delete().gte("day", day).eq("status", "todo").then(must),
+    putTodo: row => sb.from("todos").upsert(row).then(must),
+    saveMeal: data => sb.from("mealprep").upsert({ id: 1, data, updated_at: new Date().toISOString() }).then(must),
+    delTodo: id => sb.from("todos").delete().eq("id", id).then(must),
     addLog: row => sb.from("logs").insert(row).then(must),
     delLog: id => sb.from("logs").delete().eq("id", id).then(must),
     saveHousehold: h => sb.from("household").upsert({ ...h, id: 1, updated_at: new Date().toISOString() }).then(must),
@@ -59,7 +65,7 @@ function supabaseStore(cfg, viewer) {
       let t = null;
       const ping = () => { clearTimeout(t); t = setTimeout(onChange, 250); };
       const ch = sb.channel("house");
-      for (const table of ["household", "tasks", "logs", "weeks", "requests", "stickers", "messages"]) ch.on("postgres_changes", { event: "*", schema: "public", table }, ping);
+      for (const table of ["household", "tasks", "logs", "weeks", "requests", "stickers", "messages", "todos", "mealprep"]) ch.on("postgres_changes", { event: "*", schema: "public", table }, ping);
       ch.subscribe();
       document.addEventListener("visibilitychange", () => { if (!document.hidden) ping(); });
     },
@@ -74,17 +80,24 @@ function localStore(viewer) {
   db.requests = db.requests || {};
   db.stickers = db.stickers || {};
   db.messages = db.messages || {};
+  db.todos = db.todos || {};
+  db.meal = db.meal || {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   const ok = v => Promise.resolve(v);
   return {
     kind: "local",
     load: () => ok({ household: db.household, tasks: Object.values(db.tasks), logs: Object.values(db.logs), weeks: Object.values(db.weeks), requests: mineOnly(viewer, Object.values(db.requests), () => false),
       stickers: mineOnly(viewer, Object.values(db.stickers), x => x.from_p === viewer),
-      messages: mineOnly(viewer, Object.values(db.messages), m => m.from_p === viewer || m.to_p === viewer) }),
+      messages: mineOnly(viewer, Object.values(db.messages), m => m.from_p === viewer || m.to_p === viewer),
+      todos: isParent(viewer) ? [] : Object.values(db.todos), meal: db.meal }),
     upsertTasks: rows => { rows.forEach(r => { if (!db.tasks[r.id]) db.tasks[r.id] = r; }); save(); return ok(); },
     updateTask: (id, patch) => { if (db.tasks[id]) Object.assign(db.tasks[id], patch); save(); return ok(); },
     putTask: row => { db.tasks[row.id] = row; save(); return ok(); },
     delWeekTodo: wk => { for (const [id, t] of Object.entries(db.tasks)) if (t.week === wk && t.status === "todo") delete db.tasks[id]; save(); return ok(); },
+    delTodoFrom: day => { for (const [id, t] of Object.entries(db.tasks)) if (t.day >= day && t.status === "todo") delete db.tasks[id]; save(); return ok(); },
+    putTodo: row => { db.todos[row.id] = row; save(); return ok(); },
+    saveMeal: data => { db.meal = data; save(); return ok(); },
+    delTodo: id => { delete db.todos[id]; save(); return ok(); },
     addLog: row => { db.logs[row.id] = row; save(); return ok(); },
     delLog: id => { delete db.logs[id]; save(); return ok(); },
     saveHousehold: h => { db.household = h; save(); return ok(); },

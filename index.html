@@ -27,8 +27,18 @@
         <div class="bubble"><h1 id="greet">안녕!</h1><p id="today"></p></div>
       </header>
       <div class="stars" id="starPills"></div>
-      <div class="btnrow" id="askRow" data-kid></div>
+      <div class="banner" id="soloBanner" hidden></div>
+      <section data-kid id="daySec">
+        <div class="head"><h2>오늘 하루</h2><a class="cal" href="#my">근무 시간</a></div>
+        <div class="card dayplan" id="dayCard"></div>
+      </section>
       <section data-kid>
+        <div class="head"><h2>내 할 일·일정</h2><span class="count" id="todoCount"></span></div>
+        <div class="list" id="todos"></div>
+        <div class="btnrow"><button type="button" class="btn ask" id="todoOpen">＋ 할 일·일정 추가</button></div>
+      </section>
+      <div class="btnrow" id="askRow" data-kid></div>
+      <section data-kid id="homeSec">
         <div class="head"><h2 id="homeHead">오늘 집 소식</h2></div>
         <div class="card home" id="homeCard"></div>
       </section>
@@ -89,10 +99,52 @@
         <div class="head"><h3 id="loadTitle">내 요일별 시간</h3></div>
         <div class="card load" id="load"></div>
       </section>
+      <div class="btnrow" id="offRow" hidden><button type="button" class="btn ghost small" id="toOffDays">오래 걸리는 일은 쉬는 날로 옮기기</button><span class="status" id="offStatus"></span></div>
       <section>
         <div class="list" id="planList"></div>
       </section>
       <div class="btnrow"><button type="button" class="btn" id="planConfirm">이대로 정했어요</button><span class="status" id="planStatus"></span></div>
+    </div>
+  </main>
+
+  <!-- 밀프렙 -->
+  <main class="view" id="v-meal" hidden>
+    <div class="wrap" style="padding:0">
+      <section>
+        <div class="head"><h2 id="mealTitle">다음 주 식단</h2><div class="seg" id="mealWeekSeg"><button type="button" data-mw="0">이번 주</button><button type="button" data-mw="1">다음 주</button></div></div>
+        <p class="sub" id="mealSub">일요일에 평일 저녁 5접시 만들어요.</p>
+        <h3 class="mh">이번 주 만들 메뉴</h3>
+        <div class="mrow" id="mealMenus"></div>
+        <h3 class="mh">저녁 약속 있는 날</h3>
+        <div class="pickrow" id="mealOut" aria-label="저녁 약속 있는 요일"></div>
+        <h3 class="mh">요일별 <small class="sub">눌러서 그 날만 바꾸기</small></h3>
+        <div class="list" id="mealDays"></div>
+        <p class="sub" id="mealShop"></p>
+        <p class="sub" id="mealConfirmState"></p>
+        <div class="btnrow"><button type="button" class="btn" id="mealConfirm" hidden>이번 주 메뉴 확정하기</button><button type="button" class="btn ghost small" id="mealUnconfirm" hidden>확정 풀기</button></div>
+        <div class="btnrow"><a class="btn small" href="#recipes" id="mealRecBtn">이번 주 레시피 보기</a><button type="button" class="btn ghost small" id="mealClear">이 주 비우기</button><a class="cal" id="mealDocLink" target="_blank" rel="noopener">메뉴 문서 열기</a></div>
+      </section>
+      <section>
+        <div class="head"><h2>재료 돌려쓰기 세트</h2></div>
+        <p class="sub">두 메뉴가 재료를 같이 써요. 누르면 이 주 메뉴로 골라져요. 평일 5접시(0.7인분) 쿠팡 어림값이고, 1회용 소스 값도 넣었어요.</p>
+        <div class="list" id="mealSets"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 이번 주 레시피 -->
+  <main class="view" id="v-recipes" hidden>
+    <div class="wrap" style="padding:0">
+      <section>
+        <div class="head"><h2 id="recTitle">이번 주 레시피</h2><a class="cal" href="#meal">‹ 식단으로</a></div>
+        <h3 class="mh">장보기 (전부 합친 양)</h3>
+        <div id="recShop"></div>
+        <div class="btnrow"><button type="button" class="btn ghost small" id="cartDone">장바구니 담음으로 표시</button></div>
+      </section>
+      <section>
+        <h3 class="mh">레시피 (만들 접시 수만큼)</h3>
+        <div class="list" id="recList"></div>
+      </section>
     </div>
   </main>
 
@@ -140,6 +192,25 @@
         </div>
       </section>
 
+      <section data-kid>
+        <h2>근무 시간</h2>
+        <div class="card">
+          <p class="sub">출근하는 요일</p>
+          <div class="days" id="workDays" role="group" aria-label="출근하는 요일"></div>
+          <div class="field"><label for="workLeave">집에서 나가기</label><input type="time" id="workLeave"><label for="workHome">집 도착</label><input type="time" id="workHome"></div>
+          <div class="field"><label><input type="checkbox" id="workAlarm"> 출근하는 날 나가기 10분 전·1분 전 알람</label></div>
+          <div class="field"><label for="workStart">근무 시작</label><input type="time" id="workStart"><label for="workEnd">근무 끝</label><input type="time" id="workEnd"></div>
+          <div class="field"><label for="prefBrief">아침 브리핑 알림</label><input type="time" id="prefBrief"><span class="sub">오늘 일정과 집안일 시간을 알려줘요. 비우면 안 보내요</span></div>
+          <p class="sub">근무 시간을 넣으면 오늘 화면에 퇴근까지 남은 시간이 보이고, 계획에서 오래 걸리는 일을 쉬는 날로 옮길 수 있어요.</p>
+          <div class="btnrow"><button type="button" class="btn" id="saveWork">저장</button><button type="button" class="btn ghost small" id="workOff">근무 시간 지우기</button><span class="status" id="workStatus"></span></div>
+        </div>
+      </section>
+
+      <section data-kid>
+        <h2>혼자 모드</h2>
+        <div class="card" id="soloCard"></div>
+      </section>
+
       <section>
         <h2>내 말랑이 꾸미기</h2>
         <div class="card">
@@ -177,6 +248,7 @@
 <nav class="tabs" aria-label="메뉴">
   <a href="#today" data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>오늘</a>
   <a href="#plan" data-tab="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span>계획<span class="dot" id="planDot" hidden></span></span></a>
+  <a href="#meal" data-tab="meal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M3 13h18M8 8V6a4 4 0 0 1 8 0v2"/></svg>밀프렙</a>
   <a href="#report" data-tab="report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>리포트</a>
   <a href="#my" data-tab="my"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c4.5 0 7 3 7 7.5S16 20 12 20s-7-4-7-8.5S7.5 4 12 4z"/><path d="M9.5 11.5h.01M14.5 11.5h.01M10 15c1.2 1 2.8 1 4 0"/></svg>마이</a>
 </nav>
@@ -227,6 +299,38 @@
     <div class="row2"><button type="button" class="btn ghost small" id="msgReroll">다른 말로</button></div>
     <textarea id="msgText" rows="2" maxlength="200" placeholder="직접 쓰고 싶으면 여기에 써요 (비워 두면 위 메시지가 가요)" aria-label="직접 쓰는 메시지"></textarea>
     <div class="row2"><button type="button" class="btn" id="msgSend">보내기</button><button type="button" class="btn ghost small" id="msgClose">닫기</button></div>
+  </div>
+</div>
+<div class="cheer" id="todoSheet" hidden role="dialog" aria-modal="true" aria-labelledby="todoHead">
+  <div class="box sheet">
+    <h2 id="todoHead">할 일·일정 추가</h2>
+    <input type="text" id="todoTitle" class="bigin" maxlength="40" placeholder="예: 회의 자료 보내기, 치과 예약" aria-label="할 일">
+    <p class="sub">언제?</p>
+    <div class="pickrow" id="todoDay"><button type="button" data-tday="0">오늘</button><button type="button" data-tday="1">내일</button><input type="date" id="todoDate" aria-label="날짜 고르기"></div>
+    <div class="field"><label for="todoAt">시간</label><input type="time" id="todoAt"><span class="sub">비우면 시간 없이</span></div>
+    <div id="todoRemindRow"><p class="sub">미리 알림</p>
+    <div class="pickrow" id="todoRemind"><button type="button" data-remind="0">정각에</button><button type="button" data-remind="10">10분 전</button><button type="button" data-remind="30">30분 전</button><button type="button" data-remind="60">1시간 전</button></div></div>
+    <p class="sub">반복</p>
+    <div class="pickrow" id="todoRepeat"><button type="button" data-repeat="">한 번</button><button type="button" data-repeat="daily">매일</button><button type="button" data-repeat="weekdays">평일</button><button type="button" data-repeat="weekly">매주</button></div>
+    <div class="row2"><button type="button" class="btn" id="todoSave">추가하기</button><button type="button" class="btn ghost small" id="todoClose">닫기</button></div>
+  </div>
+</div>
+<div class="cheer" id="mealSheet" hidden role="dialog" aria-modal="true" aria-labelledby="mealHead">
+  <div class="box sheet">
+    <h2 id="mealHead">메뉴 고르기</h2>
+    <input type="text" id="mealText" class="bigin" maxlength="40" placeholder="직접 쓰기 (예: 마라 닭다리살 청경채볶음)" aria-label="메뉴 직접 쓰기">
+    <div class="row2"><button type="button" class="btn" id="mealSave">이걸로 정하기</button><button type="button" class="btn ghost small" id="mealNone">비우기</button><button type="button" class="btn ghost small" id="mealClose">닫기</button></div>
+    <button type="button" class="btn ghost small" id="mealOutBtn" hidden>이 날 저녁 약속 있어요</button>
+    <p class="sub" id="mealRecentLbl">이번 주에 고른 메뉴</p>
+    <div class="pickrow" id="mealRecent"></div>
+    <div id="mealPick"></div>
+  </div>
+</div>
+<div class="cheer" id="recipeSheet" hidden role="dialog" aria-modal="true" aria-labelledby="recipeHead" style="z-index:31">
+  <div class="box sheet">
+    <h2 id="recipeHead">레시피</h2>
+    <div id="recipeBody"></div>
+    <div class="row2"><button type="button" class="btn" id="recipeAdd">이번 주 메뉴에 넣기</button><button type="button" class="btn ghost small" id="recipeClose">닫기</button></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button type="button" id="undoBtn">되돌리기</button></div>

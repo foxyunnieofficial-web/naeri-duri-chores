@@ -360,3 +360,52 @@ section > .head h2 { font-size: 15px; }
 @media (max-width: 360px) { .repcols, .compare { grid-template-columns: 1fr; } }
 #repMine { display: flex; flex-direction: column; gap: 36px; }
 .repcompare { padding-top: 16px; border-top: 1px solid var(--line); }
+
+/* ---- 오늘 하루·내 할 일 ---- */
+.dayplan .dayline { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.dayplan .big { font-family: var(--display); font-size: 20px; line-height: 1.25; }
+.dayplan .worktrack { position: relative; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.dayplan .worktrack span { position: absolute; inset: 0 auto 0 0; background: var(--naeri); border-radius: 999px; }
+.dayplan .sums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; color: var(--muted); }
+.dayplan .sums b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.todo { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; }
+.todo .tick { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); background: var(--bg); cursor: pointer; display: grid; place-items: center; font-size: 15px; color: var(--bg); padding: 0; }
+.todo.done .tick { background: var(--both-deep); border-color: var(--both-deep); }
+.todo .main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.todo .ttl { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.todo.done .ttl { text-decoration: line-through; color: var(--muted); }
+.todo .time { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; color: var(--fg); }
+.todo .tacts { display: flex; gap: 2px; flex: none; }
+.todo .tacts .linkbtn { margin-left: 0; }
+.bigin { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; }
+#todoDay input[type="date"] { font: inherit; font-size: 13.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+#todoDay input[type="date"].on { border-color: var(--star); background: var(--alt-soft); }
+.load .col .work { font-size: 10px; color: var(--naeri-deep); font-weight: 600; }
+.solotake { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---- 밀프렙 ---- */
+.tabs { grid-template-columns: repeat(5, 1fr); }
+.mealday { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+.mealday .dl { flex: none; width: 54px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mealday .dl small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+.mealday .mn { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.mealday .mn.empty2 { color: var(--muted); }
+.mealset { gap: 6px; }
+.mealset .pair { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.mealset .nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mealset .nums b { color: var(--fg); }
+#mealPick details { margin-top: 8px; }
+#mealPick summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+#mealPick .pickrow { margin-top: 4px; }
+.mh { font-size: 14px; margin: 14px 0 6px; }
+.mrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mchip { display: inline-flex; align-items: center; gap: 2px; padding: 5px 2px 5px 12px; border-radius: 999px; background: var(--alt-soft); color: var(--alt-deep); border: 1px solid var(--star); font-size: 13.5px; font-weight: 600; }
+.mchip button { border: 0; background: none; font-size: 16px; padding: 0 6px; cursor: pointer; color: inherit; }
+.mchip .mname { font: inherit; font-weight: 600; color: inherit; padding: 0; }
+.rlbl { font-weight: 700; margin: 12px 0 4px; font-size: 14px; }
+.ings, .steps, .shop { margin: 0; padding-left: 20px; line-height: 1.6; font-size: 14px; }
+.shop { list-style: none; padding-left: 0; }
+.shop li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.shop input:checked + * , .shop label:has(input:checked) { text-decoration: line-through; opacity: .55; }
+details.rec summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+.cost { font-size: 13px; font-weight: 500; color: var(--alt-deep); margin-left: 4px; }
