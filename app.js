@@ -91,7 +91,9 @@ function whoChip(who) { return `<span class="chip c-${esc(who)}">${esc(who)}</sp
 
 function dueTasks() {
   const today = K(now());
-  return Object.values(S.tasks).filter(t => t.status === "todo" && t.day <= today && isMine(t.who, me)).sort((a, b) => a.day.localeCompare(b.day));
+  // 혼자 모드에서는 혼자 루틴에 없는 예전 일(밀린 같이 하는 일 등)은 안 보여요
+  const solo = soloOn(prefs(), today) ? new Set(soloList(prefs()).map(c => c.id)) : null;
+  return Object.values(S.tasks).filter(t => t.status === "todo" && t.day <= today && isMine(t.who, me) && (!solo || solo.has(t.chore_id))).sort((a, b) => a.day.localeCompare(b.day));
 }
 // 매일 하는 일 중 오늘 아직 안 한 것 (그릇 정리, 환기)
 function dailyPending() {
