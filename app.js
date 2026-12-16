@@ -6,7 +6,7 @@ import {
   soloOn, choresOn, soloList, mealOn, mealOut, mealPlan, mealPlates, choreExtra, MEAL_DOC, MEAL_CATS, MEAL_SETS, MEAL_DAYS, mealWeek, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
-import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList } from "./shared/recipes.js";
+import { RECIPES, PANTRY, parseIng, ingText, recipeOf, shoppingList, plateCost, priceOf } from "./shared/recipes.js";
 
 const cfg = self.APP_CONFIG || {};
 const $ = id => document.getElementById(id);
@@ -519,6 +519,10 @@ function renderMeal() {
   const set = MEAL_SETS.find(s => names.length && names.every(n => n === s.a || n === s.b));
   $("mealShop").innerHTML = set ? `장보기 (${fmtDay(add(monday, -3))}): ${esc(set.shop)} · 5접시 기준 주 약 ${won(set.week)}, 한 접시 약 ${won(set.plate)}${plates < 5 ? ` (${plates}접시면 재료를 조금 줄여요)` : ""}` : "";
   $("mealDocLink").href = MEAL_DOC;
+  const picked = names.length > 0;
+  $("mealConfirm").hidden = !picked || !!w.confirmed;
+  $("mealUnconfirm").hidden = !w.confirmed;
+  $("mealConfirmState").textContent = w.carted ? "🛒 쿠팡 장바구니에 담았어요" : w.confirmed ? "✅ 확정했어요. 쿠팡 장바구니에 담을게요" : picked ? "메뉴를 다 골랐으면 확정해 주세요" : "";
   $("mealSets").innerHTML = MEAL_SETS.map((s, i) => `<button type="button" class="card mealset" data-mset="${i}" style="text-align:left;font:inherit;color:inherit;cursor:pointer">
     <span class="pair">${esc(s.a)} + ${esc(s.b)}</span><span class="sub">${esc(s.shop)}</span>
     <span class="nums"><span>단백질 <b>약 ${s.protein}g</b>/접시</span><span>주 <b>약 ${won(s.week)}</b></span><span>접시당 <b>약 ${won(s.plate)}</b></span></span></button>`).join("");
@@ -594,7 +598,8 @@ let recipeName = null;
 function openRecipe(name) {
   recipeName = name;
   const w = curWeek(), inWeek = (w.menus || []).includes(name);
-  $("recipeHead").textContent = name;
+  const c = plateCost(name);
+  $("recipeHead").innerHTML = `${esc(name)}${c ? ` <small class="cost">1회분 재료비 약 ${won(c)}</small>` : ""}`;
   $("recipeBody").innerHTML = recipeHtml(name);
   $("recipeAdd").textContent = mealDay ? `${DAYN[mealDay]}요일 이걸로` : inWeek ? "이번 주 메뉴에서 빼기" : "이번 주 메뉴에 넣기";
   $("recipeAdd").hidden = $("mealSheet").hidden && !inWeek;
@@ -612,10 +617,13 @@ function renderRecipes() {
   if (!names.length) { $("recShop").innerHTML = `<p class="sub">아직 고른 메뉴가 없어요. <a class="cal" href="#meal">메뉴 고르러 가기</a></p>`; $("recList").innerHTML = ""; return; }
   const list = shoppingList(counts), noRecipe = names.filter(n => !recipeOf(n));
   const home = [...new Set(names.flatMap(n => (recipeOf(n) || { h: [] }).h.map(x => parseIng(x).name)))];
+  const total = Math.round(list.reduce((a, x) => a + priceOf(x), 0) / 100) * 100, plates = Object.values(counts).reduce((a, b) => a + b, 0);
   $("recShop").innerHTML = `<p class="sub">${names.map(n => `${esc(n)} ${counts[n]}접시`).join(" · ")}</p>
+    <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집 양념 제외)</p>
+    <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${esc(w.carted.slice(5, 16).replace("T", " "))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
     <ul class="shop">${list.map(x => `<li><label><input type="checkbox"> ${esc(ingText(x))}</label> <a class="cal" href="${coupang(x.name)}" target="_blank" rel="noopener">쿠팡</a></li>`).join("")}</ul>
     <p class="sub">집에 있는지 확인: ${esc(home.join(", "))}</p>${noRecipe.length ? `<p class="sub">레시피 없는 메뉴: ${esc(noRecipe.join(", "))}</p>` : ""}`;
-  $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
+  $("recList").innerHTML = names.map(n => `<details class="card rec" open><summary><b>${esc(n)}</b> <span class="sub">${counts[n]}접시 · 1회분 약 ${won(plateCost(n))}</span></summary>${recipeHtml(n, counts[n])}</details>`).join("");
 }
 
 // ---- 내 할 일·일정 ----
@@ -1099,6 +1107,9 @@ document.addEventListener("click", e => {
   if (el.dataset.mset !== undefined) return applySet(+el.dataset.mset);
   if (el.id === "mealClear") { if (confirm("이 주 식단을 다 비울까?")) setMealWeek({}, true); return; }
   if (el.id === "mealAdd") return openMealDay(0);
+  if (el.id === "mealConfirm") { setMealWeek({ confirmed: new Date().toISOString() }); return toast("이번 주 메뉴 확정! 쿠팡 장바구니에 담을게요", false); }
+  if (el.id === "mealUnconfirm") { setMealWeek({ confirmed: "", carted: "" }); return toast("확정을 풀었어요", false); }
+  if (el.id === "cartDone") { setMealWeek({ carted: new Date().toISOString() }); renderRecipes(); return toast("장바구니 담음으로 표시했어요", false); }
   if (el.dataset.mout) return toggleOut(+el.dataset.mout);
   if (el.dataset.mrm !== undefined) { const m = [...(curWeek().menus || [])]; m.splice(+el.dataset.mrm, 1); return setMealWeek({ menus: m }); }
   if (el.id === "mealOutBtn") { $("mealSheet").hidden = true; return toggleOut(mealDay); }

@@ -408,3 +408,4 @@ section > .head h2 { font-size: 15px; }
 .shop li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .shop input:checked + * , .shop label:has(input:checked) { text-decoration: line-through; opacity: .55; }
 details.rec summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+.cost { font-size: 13px; font-weight: 500; color: var(--alt-deep); margin-left: 4px; }
