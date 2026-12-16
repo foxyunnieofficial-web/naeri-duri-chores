@@ -1,4 +1,4 @@
-// 5분마다 불려서 정해진 시각에 푸시 알림을 보내요 (Asia/Seoul 기준).
+// 1분마다 불려서 정해진 시각에 푸시 알림을 보내요 (Asia/Seoul 기준).
 // - 할 일 알림: 그날 할 일이 있으면
 // - 체크 알림: 오늘까지 할 일이 남아 있으면 "했나요?" (했어요/내일로 버튼)
 // - 금요일 할 일 알림 시각: 이번 주 남은 일이 있으면 "이번 주가 2일 남았어요"
@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   DEFAULT_CHORES, DEFAULT_PREFS, PEOPLE, K, add, mondayOf, generateWeek, isMine, nudgeText,
   askTitle, replyMessage, replyTitle, didTitle, sticker, callName, other, PARENTS, appUrl, msgTitle, homeTitle, ackTitle, weekReport,
-  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins,
+  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins, LEAVE_ALARMS, leaveText,
 } from "../_shared/plan.js";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -215,6 +215,18 @@ Deno.serve(async req => {
           : items.length === 1 ? "했으면 별 받고, 시간이 없었으면 내일로 미뤄요" : items.map(i => chore(i.chore_id).name).join(", ");
         await sendTo({ person: p }, { title, body, tag: "check", url: "./#today", tasks: items });
         out.push(`${p}:check`);
+      }
+    }
+
+    // 출근하는 날 집에서 나가기 10분 전·1분 전 (늦으면 안 보내요: 3분 안에만)
+    const wk = workOf(prefs, p);
+    if (wk && wk.leave && wk.alarm !== false && isWorkday(wk, today)) {
+      for (const lead of LEAVE_ALARMS) {
+        const fire = hhmmToMins(wk.leave) - lead;
+        if (nowMin >= fire && nowMin < fire + 3 && await once(`${todayK}:${p}:leave:${lead}`)) {
+          await sendTo({ person: p }, { ...leaveText(lead, wk.leave), tag: `leave-${lead}`, url: "./#today", kind: "alarm" });
+          out.push(`${p}:leave:${lead}`);
+        }
       }
     }
 

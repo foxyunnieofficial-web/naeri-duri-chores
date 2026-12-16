@@ -365,6 +365,11 @@ export function planWeekFor(chores, prefs, monday, fromDay = "") {
 export const DEFAULT_WORK = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", leave: "08:00", home: "18:40" };
 export const workOf = (prefs, p) => (prefs && prefs[p] && prefs[p].work) || null;
 export const isWorkday = (work, d) => !!work && work.days.includes(d.getDay());
+// 집에서 나가기 전 알람 (분 전). work.alarm === false면 안 울려요
+export const LEAVE_ALARMS = [10, 1];
+export const leaveText = (lead, leave) => lead > 1
+  ? { title: `🚪 집에서 나가기 ${lead}분 전!`, body: `${leave}에 나가요. 폰·지갑·출입증·도시락 챙겼지?` }
+  : { title: "🚪 1분 뒤 출발! 지금 신발 신어", body: `${leave} 출발. 오늘도 화이팅 💪` };
 export const hm = mins => { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h}시간${m ? ` ${m}분` : ""}` : `${m}분`; };
 export const toMins = hhmm => { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
 

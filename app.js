@@ -3,7 +3,7 @@ import {
   generateWeek, isMine, freqLabel, nudgeText,
   NICK, WHEN, askMessage, askCount, STICKERS, sticker, callName,
   isParent, genMessage, COLORS, ACCS, DEFAULT_LOOK, HOME_Q, homeMessage, weekReport, reportCompare,
-  soloOn, choresOn, soloList, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
+  soloOn, choresOn, soloList, LEAVE_ALARMS, leaveText, planWeekFor, DEFAULT_WORK, workOf, isWorkday, hm, toMins, REPEAT, todoOn, todoDone, todosToday, todoWeek,
 } from "./shared/plan.js";
 import { createStore } from "./store.js";
 
@@ -457,6 +457,39 @@ function renderDay(todosLeft) {
     <div class="sums"><span>집안일 <b>${choreMins ? choreMins + "분" : "없음"}</b></span><span>남은 할 일 <b>${todosLeft.length}개</b></span>${next ? `<span>다음 <b>${esc(next.at)} ${esc(next.title)}</b></span>` : ""}</div>`;
 }
 
+// ---- 집에서 나가기 알람 (앱이 열려 있으면 화면에 크게 띄우고 소리·진동) ----
+let audioCtx = null;
+document.addEventListener("pointerdown", () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} }, { passive: true });
+function beep() {
+  try {
+    const ctx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.3);
+    });
+  } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
+}
+function checkLeaveAlarm() {
+  if (!S.household || isPar()) return;
+  const w = myWork(), t = now();
+  if (!w || !w.leave || w.alarm === false || !isWorkday(w, t)) return;
+  const cur = t.getHours() * 60 + t.getMinutes();
+  for (const lead of LEAVE_ALARMS) {
+    const fire = toMins(w.leave) - lead, key = `leaveRang:${K(t)}:${lead}`;
+    if (cur < fire || cur >= fire + 3) continue;
+    try { if (localStorage.getItem(key)) continue; localStorage.setItem(key, "1"); } catch (e) {}
+    const m = leaveText(lead, w.leave);
+    $("cheerMallang").innerHTML = mallang(me, "worried", 110, "hop");
+    $("cheerMsg").textContent = m.title; $("cheerPlus").textContent = m.body;
+    $("cheerUndo").hidden = true; $("cheer").hidden = false;
+    beep();
+  }
+}
+setInterval(checkLeaveAlarm, 15000);
+
 // ---- 내 할 일·일정 ----
 function todoRow(t, k) {
   const done = todoDone(t, k);
@@ -640,7 +673,7 @@ function renderMy() {
 function renderWork() {
   const w = myWork() || DEFAULT_WORK;
   $("workDays").innerHTML = WEEK_ORDER.map(d => `<button type="button" aria-pressed="${w.days.includes(d)}" data-wday="${d}">${DAYN[d]}</button>`).join("");
-  $("workStart").value = w.start; $("workEnd").value = w.end; $("workLeave").value = w.leave || ""; $("workHome").value = w.home || "";
+  $("workStart").value = w.start; $("workEnd").value = w.end; $("workLeave").value = w.leave || ""; $("workHome").value = w.home || ""; $("workAlarm").checked = w.alarm !== false;
   $("prefBrief").value = (prefs()[me] || {}).brief ?? "07:30";
   $("workOff").hidden = !myWork();
   $("workStatus").textContent = myWork() ? "" : "아직 저장 안 했어요";
@@ -648,7 +681,7 @@ function renderWork() {
 async function saveWork(off = false) {
   const p = prefs();
   const days = [...document.querySelectorAll("#workDays [aria-pressed=true]")].map(b => +b.dataset.wday);
-  const work = off ? null : { days, start: $("workStart").value || "09:00", end: $("workEnd").value || "18:00", leave: $("workLeave").value || "", home: $("workHome").value || "" };
+  const work = off ? null : { days, start: $("workStart").value || "09:00", end: $("workEnd").value || "18:00", leave: $("workLeave").value || "", home: $("workHome").value || "", alarm: $("workAlarm").checked };
   S.household = { ...S.household, prefs: { ...p, [me]: { ...(p[me] || {}), work, brief: $("prefBrief").value } } };
   delete $("workDays").dataset.dirty;
   render();
@@ -980,7 +1013,7 @@ document.addEventListener("click", e => {
   if (el.dataset.p && !PARENT) { me = el.dataset.p; try { localStorage.setItem("me", me); } catch (x) {} route(); return showNewStickers(); }
 });
 $("defaults").addEventListener("input", () => { $("defaults").dataset.dirty = "1"; });
-for (const id of ["workStart", "workEnd", "workLeave", "workHome", "prefBrief"]) $(id).addEventListener("input", () => { $("workDays").dataset.dirty = "1"; $("workStatus").textContent = "저장을 눌러야 바뀌어요"; $("workStatus").className = "status"; });
+for (const id of ["workStart", "workEnd", "workLeave", "workHome", "prefBrief", "workAlarm"]) $(id).addEventListener("input", () => { $("workDays").dataset.dirty = "1"; $("workStatus").textContent = "저장을 눌러야 바뀌어요"; $("workStatus").className = "status"; });
 $("soloCard").addEventListener("input", () => { $("soloCard").dataset.dirty = "1"; });
 $("todoTitle").addEventListener("input", renderTodoSheet);
 $("todoAt").addEventListener("input", renderTodoSheet);
