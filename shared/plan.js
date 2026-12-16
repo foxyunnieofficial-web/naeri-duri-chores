@@ -57,9 +57,9 @@ export function generateWeek(chores, monday, fromDay = "") {
     if (c.freq === "weekly") c.days.forEach((d, i) => push(c, c.who, d, i));
     if (c.freq === "biweekly" && even(weekIndex(monday))) c.days.forEach((d, i) => push(c, c.who, d, i));
     if (c.freq === "monthly") {
-      // 그 달의 첫째 주(그 주의 일요일이 1~7일)에만
-      const sun = add(monday, 6);
-      if (sun.getDate() <= 7) c.days.forEach((d, i) => push(c, c.who, d, i));
+      // 그 달의 n째 주(그 주의 일요일이 n째 7일 안)에만. nth가 없으면 첫째 주
+      const sun = add(monday, 6), n = c.nth || 1;
+      if (sun.getDate() > (n - 1) * 7 && sun.getDate() <= n * 7) c.days.forEach((d, i) => push(c, c.who, d, i));
     }
     if (c.freq === "alt") { const who = altWho(c, monday); push(c, who, c.altDays[who], 0); }
   }
@@ -72,7 +72,7 @@ export function freqLabel(c) {
   const days = (c.days || []).slice().sort((a, b) => WEEK_ORDER.indexOf(a) - WEEK_ORDER.indexOf(b)).map(d => DAYN[d]).join("·");
   if (c.freq === "weekly") return `주 ${c.days.length}회 (${days})`;
   if (c.freq === "biweekly") return `2주에 1번 (${days})`;
-  if (c.freq === "monthly") return `월 1회 (첫 주 ${days})`;
+  if (c.freq === "monthly") return `월 1회 (${["첫", "둘째", "셋째", "넷째"][(c.nth || 1) - 1]} 주 ${days})`;
   if (c.freq === "alt") return `주 1회 번갈아 (두리 ${DAYN[c.altDays["두리"]]}·내리 ${DAYN[c.altDays["내리"]]})`;
   if (c.freq === "daily") return "매일";
   if (c.freq === "turn") return c.note || "필요할 때";
@@ -330,18 +330,23 @@ export function reportCompare(r) {
 }
 
 // ---- 혼자 모드 ----
-// prefs.solo = { until: "YYYY-MM-DD", take: [두리 일 중 내리가 맡을 id] }
-// until 날짜까지 두리 일은 멈추고, 같이·번갈아 하는 일은 내리에게 가요. 날짜가 지나면 원래대로.
+// prefs.solo = { until: "YYYY-MM-DD", chores?: 내리 루틴 }
+// until 날짜까지 원래 집안일 대신 내리 루틴(SOLO_CHORES)만 쓰고 두리 알림은 멈춰요. 날짜가 지나면 원래대로.
+// 혼자 모드에서 쓰는 내리 루틴 (평일은 8시 출근·18:40 귀가라 가볍게, 무거운 일은 주말에)
+export const SOLO_CHORES = [
+  { id: "s_vacuum",  name: "청소기 돌리기",     who: "내리", mins: 20, freq: "weekly",  days: [6] },
+  { id: "s_mop",     name: "밀대걸레",          who: "내리", mins: 15, freq: "weekly",  days: [3, 6], note: "토요일은 청소기 다음에" },
+  { id: "s_laundry", name: "빨래",              who: "내리", mins: 20, freq: "weekly",  days: [6], note: "아침에 돌리고 널기" },
+  { id: "s_toilet",  name: "변기 청소",         who: "내리", mins: 10, freq: "weekly",  days: [0] },
+  { id: "s_fridge",  name: "냉장고 정리",       who: "내리", mins: 15, freq: "weekly",  days: [0], note: "장보기 전에 뭐 있는지 보기" },
+  { id: "s_shop",    name: "장보기",            who: "내리", mins: 60, freq: "weekly",  days: [0] },
+  { id: "s_steam",   name: "스팀청소",          who: "내리", mins: 40, freq: "monthly", days: [0], nth: 1 },
+  { id: "s_bedding", name: "이불 빨래",         who: "내리", mins: 20, freq: "monthly", days: [6], nth: 2 },
+  { id: "s_bath",    name: "화장실 청소",       who: "내리", mins: 30, freq: "monthly", days: [0], nth: 3 },
+];
+export const soloList = prefs => (prefs && prefs.solo && prefs.solo.chores) || SOLO_CHORES;
 export const soloOn = (prefs, dayK) => !!(prefs && prefs.solo && prefs.solo.until && dayK <= prefs.solo.until);
-export function soloChores(chores, solo) {
-  const take = new Set((solo && solo.take) || []);
-  return chores.flatMap(c => {
-    if (c.who === "두리") return take.has(c.id) ? [{ ...c, who: "내리" }] : [];
-    if (c.freq === "alt") return [{ ...c, freq: "weekly", who: "내리", days: [c.altDays["내리"]] }];
-    if (c.who === "같이" || c.who === "번갈아") return [{ ...c, who: "내리" }];
-    return [c];
-  });
-}
+export const soloChores = (chores, solo) => ((solo && solo.chores) || SOLO_CHORES).map(c => ({ ...c, who: "내리" }));
 // 그날 쓰는 집안일 목록
 export const choresOn = (chores, prefs, dayK) => (soloOn(prefs, dayK) ? soloChores(chores, prefs.solo) : chores);
 // 혼자 모드를 생각한 한 주 계획 (혼자 모드가 끝나는 날 다음부터는 원래 계획)
@@ -355,7 +360,8 @@ export function planWeekFor(chores, prefs, monday, fromDay = "") {
 
 // ---- 근무 시간 ----
 // prefs[사람].work = { days: [1..5], start: "09:00", end: "18:00" }
-export const DEFAULT_WORK = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
+// leave: 집에서 나가는 시각, home: 집에 오는 시각
+export const DEFAULT_WORK = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", leave: "08:00", home: "18:40" };
 export const workOf = (prefs, p) => (prefs && prefs[p] && prefs[p].work) || null;
 export const isWorkday = (work, d) => !!work && work.days.includes(d.getDay());
 export const hm = mins => { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h}시간${m ? ` ${m}분` : ""}` : `${m}분`; };

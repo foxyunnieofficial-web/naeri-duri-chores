@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   DEFAULT_CHORES, DEFAULT_PREFS, PEOPLE, K, add, mondayOf, generateWeek, isMine, nudgeText,
   askTitle, replyMessage, replyTitle, didTitle, sticker, callName, other, PARENTS, appUrl, msgTitle, homeTitle, ackTitle, weekReport,
-  soloOn, choresOn, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins,
+  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins,
 } from "../_shared/plan.js";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -151,7 +151,7 @@ Deno.serve(async req => {
   const alone = soloOn(prefs, todayK);
   // 오늘 쓰는 집안일 (혼자 모드면 두리 일은 빠지고 같이·번갈아는 내리에게)
   const chores = choresOn(allChores, prefs, todayK) as typeof DEFAULT_CHORES;
-  const chore = (id: string) => allChores.find(c => c.id === id) ?? { id, name: id, mins: 10 };
+  const chore = (id: string) => allChores.find(c => c.id === id) ?? soloList(prefs).find((c: { id: string }) => c.id === id) ?? { id, name: id, mins: 10 };
 
   // 이번 주(와 일요일엔 다음 주) 계획이 없으면 기본 요일로 만들어요
   const weeks = [mondayOf(today)];
