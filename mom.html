@@ -114,14 +114,19 @@
     <div class="wrap" style="padding:0">
       <section>
         <div class="head"><h2 id="mealTitle">다음 주 식단</h2><div class="seg" id="mealWeekSeg"><button type="button" data-mw="0">이번 주</button><button type="button" data-mw="1">다음 주</button></div></div>
-        <p class="sub" id="mealSub">일요일에 일주일치 만들어 두고 평일에 데워 먹어요. 요일을 눌러 메뉴를 골라요.</p>
+        <p class="sub" id="mealSub">일요일에 평일 저녁 5접시 만들어요.</p>
+        <h3 class="mh">이번 주 만들 메뉴</h3>
+        <div class="mrow" id="mealMenus"></div>
+        <h3 class="mh">저녁 약속 있는 날</h3>
+        <div class="pickrow" id="mealOut" aria-label="저녁 약속 있는 요일"></div>
+        <h3 class="mh">요일별 <small class="sub">눌러서 그 날만 바꾸기</small></h3>
         <div class="list" id="mealDays"></div>
         <p class="sub" id="mealShop"></p>
         <div class="btnrow"><button type="button" class="btn ghost small" id="mealClear">이 주 비우기</button><a class="cal" id="mealDocLink" target="_blank" rel="noopener">메뉴 문서 열기</a></div>
       </section>
       <section>
         <div class="head"><h2>재료 돌려쓰기 세트</h2></div>
-        <p class="sub">두 메뉴가 재료를 같이 써요. 누르면 월·수·금 / 화·목으로 채워요. 평일 5접시(0.7인분) 쿠팡 어림값이고, 소스는 그 주에 쓰는 양만큼 넣었어요.</p>
+        <p class="sub">두 메뉴가 재료를 같이 써요. 누르면 이 주 메뉴로 골라져요. 평일 5접시(0.7인분) 쿠팡 어림값이고, 1회용 소스 값도 넣었어요.</p>
         <div class="list" id="mealSets"></div>
       </section>
     </div>
@@ -299,7 +304,8 @@
     <h2 id="mealHead">메뉴 고르기</h2>
     <input type="text" id="mealText" class="bigin" maxlength="40" placeholder="직접 쓰기 (예: 마라 닭다리살 청경채볶음)" aria-label="메뉴 직접 쓰기">
     <div class="row2"><button type="button" class="btn" id="mealSave">이걸로 정하기</button><button type="button" class="btn ghost small" id="mealNone">비우기</button><button type="button" class="btn ghost small" id="mealClose">닫기</button></div>
-    <p class="sub">이번 주에 고른 메뉴</p>
+    <button type="button" class="btn ghost small" id="mealOutBtn" hidden>이 날 저녁 약속 있어요</button>
+    <p class="sub" id="mealRecentLbl">이번 주에 고른 메뉴</p>
     <div class="pickrow" id="mealRecent"></div>
     <div id="mealPick"></div>
   </div>

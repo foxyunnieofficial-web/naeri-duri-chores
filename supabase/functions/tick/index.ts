@@ -5,13 +5,14 @@
 // - 월요일 리포트 알림 시각: 지난주에 한 일·못 한 일
 // - 아침 브리핑: 오늘 일정과 집안일 시간 (prefs[사람].brief)
 // - 내 할 일·일정: 정한 시각(미리 알림만큼 앞당겨서)에
+// - 금요일 점심(prefs[사람].mealAsk, 기본 12:30): 다음 주 밀프렙 메뉴를 안 골랐으면 고르라고 (저녁 약속도)
 // - 혼자 모드(prefs.solo)에는 두리 알림을 멈춰요
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   DEFAULT_CHORES, DEFAULT_PREFS, PEOPLE, K, add, mondayOf, generateWeek, isMine, nudgeText,
   askTitle, replyMessage, replyTitle, didTitle, sticker, callName, other, PARENTS, appUrl, msgTitle, homeTitle, ackTitle, weekReport,
-  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins, LEAVE_ALARMS, leaveText, mealOn, choreExtra,
+  soloOn, choresOn, soloList, planWeekFor, workOf, isWorkday, todosToday, todoDone, toMins as hhmmToMins, LEAVE_ALARMS, leaveText, mealOn, choreExtra, mealWeek, mealPicked,
 } from "../_shared/plan.js";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -263,6 +264,14 @@ Deno.serve(async req => {
         });
         out.push(`${p}:brief`);
       }
+    }
+
+    // 금요일 장보기 전: 다음 주 밀프렙 메뉴 고르기 (혼자 모드일 때 내리만)
+    const mealAsk = (prefs[p] ?? {}).mealAsk ?? "12:30";
+    if (p === "내리" && dow === 5 && mealAsk && alone && inWindow(nowMin, mealAsk)
+        && !mealPicked(mealWeek(meal, add(today, 3))) && await once(`${todayK}:${p}:mealask`)) {
+      await sendTo({ person: p }, { title: "🍱 다음 주 밀프렙 메뉴 골라줘", body: "오늘 장보기 전에 메뉴를 고르고, 저녁 약속 있는 날도 체크해 둬요", tag: "mealask", url: "./#meal" });
+      out.push(`${p}:mealask`);
     }
 
     // 월요일: 지난주 리포트 (예전의 일요일 계획 알림 대신)
