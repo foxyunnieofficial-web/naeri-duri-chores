@@ -633,7 +633,7 @@ function renderRecipes() {
   const shopLink = n => `<a class="cal" href="${coupang(n)}" target="_blank" rel="noopener">쿠팡</a>`;
   $("recShop").innerHTML = `<p class="sub">${names.map(n => `${esc(n)} ${counts[n]}접시`).join(" · ")}</p>
     <p class="sub">재료비 약 ${won(total)} · 한 접시 약 ${won(Math.round(total / plates / 100) * 100)} (쿠팡 어림값, 집에 있는 것 빼고)</p>
-    <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${esc(w.carted.slice(5, 16).replace("T", " "))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
+    <p class="sub" id="cartState">${w.carted ? `🛒 쿠팡 장바구니에 담았어요 (${(t => `${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`)(new Date(w.carted))})` : w.confirmed ? "✅ 확정했어요 · 쿠팡 장바구니 담기 기다리는 중" : "아직 확정 전이에요"}</p>
     <p class="rlbl">사야 할 것 <small class="sub">냉장고에 있으면 "있어요"를 눌러요</small></p>
     <ul class="shop" id="buyList">${list.map(x => { const have = fridgeFind(S.meal.fridge, x.name); return `<li><span>${esc(ingText(x))}${have.length ? ` <small class="fz">🧊 ${esc(have.map(f => `${f.name} ${f.qty}${f.unit}`).join(", "))}</small>` : ""}</span><span class="acts"><button type="button" class="linkbtn" data-skip="${esc(x.name)}">있어요</button>${shopLink(x.name)}</span></li>`; }).join("")}${extra.map((n, i) => `<li><span>${esc(n)} <small class="sub">(추가)</small></span><span class="acts"><button type="button" class="linkbtn" data-xrm="${i}">빼기</button>${shopLink(n)}</span></li>`).join("")}</ul>
     <div class="row2 addrow"><input type="text" id="extraText" maxlength="40" placeholder="더 살 것 (예: 참기름, 쌀 4kg)" aria-label="더 살 것"><button type="button" class="btn ghost small" id="extraAdd">추가</button></div>
