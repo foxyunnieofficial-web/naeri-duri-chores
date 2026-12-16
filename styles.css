@@ -409,3 +409,6 @@ section > .head h2 { font-size: 15px; }
 .shop input:checked + * , .shop label:has(input:checked) { text-decoration: line-through; opacity: .55; }
 details.rec summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
 .cost { font-size: 13px; font-weight: 500; color: var(--alt-deep); margin-left: 4px; }
+.shop .acts { display: inline-flex; gap: 10px; align-items: center; white-space: nowrap; }
+.addrow { display: flex; gap: 8px; margin: 8px 0; flex-wrap: nowrap !important; }
+.addrow input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
