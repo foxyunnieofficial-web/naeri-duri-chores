@@ -345,6 +345,7 @@ export const SOLO_CHORES = [
   { id: "s_steam",   name: "스팀청소",          who: "내리", mins: 40, freq: "monthly", days: [0], nth: 1 },
   { id: "s_bedding", name: "이불 빨래",         who: "내리", mins: 20, freq: "monthly", days: [6], nth: 2 },
   { id: "s_bath",    name: "화장실 청소",       who: "내리", mins: 30, freq: "monthly", days: [0], nth: 3 },
+  { id: "s_smoothie", name: "스무디 프렙", who: "내리", mins: 60, freq: "monthly", days: [6], nth: 4, stay: true, note: "양배추·케일 씻어 찌고 소분해서 냉동" },
 ];
 export const soloList = prefs => (prefs && prefs.solo && prefs.solo.chores) || SOLO_CHORES;
 export const soloOn = (prefs, dayK) => !!(prefs && prefs.solo && prefs.solo.until && dayK <= prefs.solo.until);
